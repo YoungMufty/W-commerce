@@ -2,7 +2,6 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
-import { GXDialogHost } from './components/shared/ui/GXDialog';
 
 // ── DOM Reconciliation Safety Patch ──────────────────────────────────────────
 // Prevents "NotFoundError: Failed to execute 'removeChild' on 'Node'"
@@ -82,10 +81,10 @@ axios.interceptors.response.use(
         (window as any).__wasAppOffline = true;
       }
       // Don't spam — only fire once per failure burst
-      if (!window.__networkErrorShown) {
-        window.__networkErrorShown = true;
+      if (!(window as any).__networkErrorShown) {
+        (window as any).__networkErrorShown = true;
         window.dispatchEvent(new CustomEvent('app:offline'));
-        setTimeout(() => { window.__networkErrorShown = false; }, 5000);
+        setTimeout(() => { (window as any).__networkErrorShown = false; }, 5000);
       }
       return Promise.reject(error);
     }
@@ -124,15 +123,17 @@ if (import.meta.env.DEV && typeof window !== 'undefined' && 'serviceWorker' in n
   }).catch(() => {});
 }
 
-class GlobalErrorBoundary extends React.Component {
-  constructor(props) {
+class GlobalErrorBoundary extends React.Component<{ children?: React.ReactNode }, { hasError: boolean; error: any }> {
+  declare props: { children?: React.ReactNode };
+  state: { hasError: boolean; error: any } = { hasError: false, error: null };
+
+  constructor(props: { children?: React.ReactNode }) {
     super(props);
-    this.state = { hasError: false, error: null };
   }
-  static getDerivedStateFromError(error) {
+  static getDerivedStateFromError(error: any) {
     return { hasError: true, error };
   }
-  componentDidCatch(error, errorInfo) {
+  componentDidCatch(error: any, errorInfo: React.ErrorInfo) {
     console.error('GlobalErrorBoundary caught an error:', error, errorInfo);
     const msg = String(error?.message || error || '');
     const isStaleModuleError =
@@ -219,7 +220,6 @@ root.render(
       <ThemeProvider>
         <AnimationProvider>
           <App />
-          <GXDialogHost />
         </AnimationProvider>
       </ThemeProvider>
     </GlobalErrorBoundary>

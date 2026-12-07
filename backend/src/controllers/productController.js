@@ -7,6 +7,7 @@ const { prismaErrorToAppError, AppError } = require('../utils/errorTypes');
 const { APPROVED_STORE, isStoreApproved } = require('../utils/storeApproval');
 const { getCategoryFallbackImage } = require('../utils/productImageHelper');
 const { STARTER_PRODUCTS, getFilteredStarterProducts } = require('../data/starterProducts');
+const { getSellerSubscriptionStatus, activeSellerUserWhere } = require('../utils/sellerPlanStatus');
 
 
 /**
@@ -324,7 +325,7 @@ exports.getAllProducts = async (req, res) => {
     }
 
     try {
-        const where = { isArchived: false, store: { approvalStatus: 'APPROVED' }, stock: { gt: 0 } };
+        const where = { isArchived: false, store: { approvalStatus: 'APPROVED', user: activeSellerUserWhere() }, stock: { gt: 0 } };
 
         if (storeId && typeof storeId === 'string' && storeId.trim()) {
             where.storeId = storeId.trim();
@@ -600,7 +601,7 @@ exports.getTrendingProducts = async (req, res) => {
                 where: {
                     isArchived: false,
                     stock: { gt: 0 },
-                    store: { approvalStatus: 'APPROVED' }
+                    store: { approvalStatus: 'APPROVED', user: activeSellerUserWhere() }
                 },
                 take: limit,
                 orderBy: [{ isAdBoosted: 'desc' }, { viewCount: 'desc' }, { createdAt: 'desc' }],
@@ -1126,6 +1127,57 @@ exports.trackProductInteraction = async (req, res) => {
     }
 };
 
+exports.recordProductClick = async (req, res) => {
+    try {
+        const userId = resolveOptionalUserId(req);
+        const { productId } = req.params;
+        if (!productId) {
+            return res.status(400).json({ success: false, message: 'Product ID required' });
+        }
+
+        const existing = await prisma.product.findUnique({
+            where: { id: productId },
+            select: { id: true, viewCount: true, store: { select: { sellerId: true } } }
+        });
+
+        if (!existing) {
+            return res.json({ success: true, clicks: 0, skipped: true });
+        }
+
+        const [updated] = await Promise.all([
+            prisma.product.update({
+                where: { id: productId },
+                data: { viewCount: { increment: 1 } },
+                select: { id: true, viewCount: true }
+            }),
+            prisma.pageView.create({
+                data: {
+                    productId,
+                    viewerId: userId || null
+                }
+            }).catch(() => null)
+        ]);
+
+        try {
+            const socketService = require('../services/socketService');
+            const io = socketService.getIO();
+            const sellerId = existing.store?.sellerId;
+            if (io && sellerId) {
+                io.to(sellerId).emit('product:clicked', {
+                    productId,
+                    totalClicks: updated.viewCount
+                });
+                io.to(sellerId).emit('seller_dashboard_update');
+            }
+        } catch (_) {}
+
+        res.json({ success: true, productId, clicks: updated.viewCount });
+    } catch (error) {
+        logger.error(`Record Product Click Error: ${error.message}`);
+        res.status(500).json({ success: false, message: 'Server error' });
+    }
+};
+
 // Calculate Landed Cost (Item + Shipping + Tax + Duty)
 exports.calculateLandedCost = async (req, res) => {
     try {
@@ -1357,6 +1409,19 @@ exports.createProduct = async (req, res) => {
         }
         const storeIsApproved = isStoreApproved(store);
 
+        // SUBSCRIPTION EXPIRY CHECK: Block store product publishing when ₦500/month plan expired
+        if (String(req.user?.role || '').toUpperCase() === 'SELLER') {
+            const planStatus = getSellerSubscriptionStatus(req.user);
+            if (!planStatus.isActive) {
+                return res.status(403).json({
+                    success: false,
+                    code: 'STORE_SUBSCRIPTION_EXPIRED',
+                    planExpired: true,
+                    message: 'Your store plan (₦500/month) has expired. Renew your subscription to unlock your store and list products.'
+                });
+            }
+        }
+
         // PLAN LIMIT CHECK: Prevent basic sellers from creating more than 20 products
         const isPremium = store.isPremium || store.sellerTier === 'PREMIUM' || store.sellerTier === 'ELITE';
         if (!isPremium) {
@@ -1496,11 +1561,12 @@ exports.getMyProducts = async (req, res) => {
     }
 };
 
-// Seller: Delete Product
+// Seller: Delete Product (Archive or Permanent Delete)
 exports.deleteProduct = async (req, res) => {
     try {
         const { id } = req.params;
         const userId = req.user.id;
+        const isPermanent = req.query.permanent === 'true' || req.query.permanent === true;
 
         // Verify product belongs to the user's store
         const product = await prisma.product.findUnique({
@@ -1512,8 +1578,53 @@ exports.deleteProduct = async (req, res) => {
             return res.status(404).json({ success: false, message: 'Product not found' });
         }
 
-        if (product.store.sellerId !== userId && req.user.role !== 'ADMIN') {
+        if (product.store.sellerId !== userId && product.store.id !== userId && req.user.role !== 'ADMIN') {
             return res.status(403).json({ success: false, message: 'Not authorized to delete this product' });
+        }
+
+        if (isPermanent) {
+            // Permanently purge product and clean up all child relations
+            try {
+                await prisma.$transaction(async (tx) => {
+                    // Clean up non-cascading relations safely
+                    try { await tx.productUrgency.deleteMany({ where: { productId: id } }); } catch (_) {}
+                    try { await tx.pool.deleteMany({ where: { productId: id } }); } catch (_) {}
+                    try { await tx.cartItem.deleteMany({ where: { productId: id } }); } catch (_) {}
+                    try { await tx.review.deleteMany({ where: { productId: id } }); } catch (_) {}
+                    try { await tx.message.deleteMany({ where: { productId: id } }); } catch (_) {}
+                    try { await tx.feedPost.deleteMany({ where: { productId: id } }); } catch (_) {}
+                    try { await tx.flashDeal.deleteMany({ where: { productId: id } }); } catch (_) {}
+                    try { await tx.buyerProductInteraction.deleteMany({ where: { productId: id } }); } catch (_) {}
+                    try { await tx.pageView.deleteMany({ where: { productId: id } }); } catch (_) {}
+                    try { await tx.engagementEvent.deleteMany({ where: { productId: id } }); } catch (_) {}
+                    try { await tx.productComparison.deleteMany({ where: { productId: id } }); } catch (_) {}
+                    try { await tx.productModelAsset.deleteMany({ where: { productId: id } }); } catch (_) {}
+                    try { await tx.productOffer.deleteMany({ where: { productId: id } }); } catch (_) {}
+                    try { await tx.productQuestion.deleteMany({ where: { productId: id } }); } catch (_) {}
+                    try { await tx.productImage.deleteMany({ where: { productId: id } }); } catch (_) {}
+                    try { await tx.productVideo.deleteMany({ where: { productId: id } }); } catch (_) {}
+                    try { await tx.productOption.deleteMany({ where: { productId: id } }); } catch (_) {}
+                    
+                    await tx.product.delete({ where: { id } });
+                });
+                logger.info(`Product permanently purged: ${id} by User ${userId}`);
+                return res.json({ success: true, message: 'Product permanently deleted successfully' });
+            } catch (deleteErr) {
+                // If product is linked to immutable order items (P2003 foreign key)
+                if (deleteErr.code === 'P2003') {
+                    await prisma.product.update({
+                        where: { id },
+                        data: { isArchived: true, stock: 0 }
+                    });
+                    logger.warn(`Product ${id} cannot be permanently purged due to order history; archived instead.`);
+                    return res.json({
+                        success: true,
+                        archived: true,
+                        message: 'Product archived from active catalog (linked to order history)'
+                    });
+                }
+                throw deleteErr;
+            }
         }
 
         await prisma.product.update({ 
@@ -1523,7 +1634,7 @@ exports.deleteProduct = async (req, res) => {
 
         logger.info(`Product archived: ${id} by User ${userId}`);
 
-        res.json({ success: true, message: 'Product deleted successfully' });
+        res.json({ success: true, message: 'Product archived successfully' });
     } catch (error) {
         logger.error(`Delete Product Error: ${error.message}`);
         res.status(500).json({ success: false, message: 'Server error' });

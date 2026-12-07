@@ -4,33 +4,42 @@ const prisma = require('../utils/prismaClient');
 const { protect, authorize } = require('../middleware/authMiddleware');
 const logger = require('../utils/logger');
 const paystackService = require('../services/paystackService');
+const { SELLER_MONTHLY_PRICE_NGN, SELLER_PLAN_DURATION_DAYS } = require('../utils/sellerPlanStatus');
 
 /**
  * GET /api/seller-plans
- * Fetch active seller subscription plans
+ * Fetch active seller subscription plans (₦500 / month OpenSlug Merchant Pass)
  */
 router.get('/', async (req, res) => {
     try {
-        let plans = await prisma.sellerPlan.findMany({
-            where: { isActive: true },
-            orderBy: { monthlyPriceGong: 'asc' }
+        let monthlyPlan = await prisma.sellerPlan.findFirst({
+            where: { name: 'Monthly', isActive: true }
         });
 
-        if (plans.length === 0) {
-            // Seed default plans if table is empty
-            const defaults = [
-                { name: 'Basic', displayName: 'Basic Plan', monthlyPriceGong: 0, isActive: true },
-                { name: 'Pro', displayName: 'Merchant Pro', monthlyPriceGong: 1500, isActive: true },
-                { name: 'Ultra', displayName: 'Merchant Ultra', monthlyPriceGong: 3000, isActive: true },
-                { name: 'Premium', displayName: 'Enterprise Premium', monthlyPriceGong: 3500, isActive: true }
-            ];
-            for (const d of defaults) {
-                await prisma.sellerPlan.create({ data: d }).catch(() => {});
-            }
-            plans = await prisma.sellerPlan.findMany({ where: { isActive: true } });
+        if (!monthlyPlan) {
+            monthlyPlan = await prisma.sellerPlan.create({
+                data: {
+                    name: 'Monthly',
+                    displayName: 'OpenSlug Merchant Monthly Plan',
+                    monthlyPriceGong: SELLER_MONTHLY_PRICE_NGN,
+                    isActive: true
+                }
+            }).catch(() => null);
+        } else if (Number(monthlyPlan.monthlyPriceGong) !== SELLER_MONTHLY_PRICE_NGN) {
+            monthlyPlan = await prisma.sellerPlan.update({
+                where: { id: monthlyPlan.id },
+                data: {
+                    displayName: 'OpenSlug Merchant Monthly Plan',
+                    monthlyPriceGong: SELLER_MONTHLY_PRICE_NGN
+                }
+            }).catch(() => monthlyPlan);
         }
 
-        res.json({ success: true, plans });
+        const plans = monthlyPlan
+            ? [monthlyPlan]
+            : [{ id: 'monthly-500', name: 'Monthly', displayName: 'OpenSlug Merchant Monthly Plan', monthlyPriceGong: SELLER_MONTHLY_PRICE_NGN, isActive: true }];
+
+        res.json({ success: true, plans, monthlyPriceNgn: SELLER_MONTHLY_PRICE_NGN, durationDays: SELLER_PLAN_DURATION_DAYS });
     } catch (error) {
         logger.error(`Get Seller Plans Error: ${error.message}`);
         res.status(500).json({ success: false, message: 'Failed to fetch seller plans' });
@@ -39,39 +48,28 @@ router.get('/', async (req, res) => {
 
 /**
  * POST /api/seller-plans/initiate-payment
- * Initiate subscription payment for Seller via Paystack
+ * Initiate ₦500/month seller subscription payment via Paystack
  */
 router.post('/initiate-payment', protect, authorize('SELLER', 'PENDING', 'BUYER', 'COURIER', 'ADMIN'), async (req, res) => {
     try {
-        const { planId, planName, isYearly, callback_url } = req.body;
-
-        if (!planId && !planName) {
-            return res.status(400).json({ success: false, message: 'Plan ID or Name is required' });
-        }
+        const { planId, planName = 'MONTHLY', callback_url } = req.body;
 
         let plan = null;
-        if (planId) {
-            plan = await prisma.sellerPlan.findUnique({ where: { id: planId } });
+        if (planId && planId !== 'monthly-500') {
+            plan = await prisma.sellerPlan.findUnique({ where: { id: planId } }).catch(() => null);
         }
-        
-        if (!plan && planName) {
-            plan = await prisma.sellerPlan.findFirst({ where: { name: planName } });
+        if (!plan) {
+            plan = await prisma.sellerPlan.findFirst({ where: { name: 'Monthly' } }).catch(() => null);
         }
-
-        if (!plan && planName) {
-            const basePrice = planName.toLowerCase() === 'ultra' ? 3000 : planName.toLowerCase() === 'pro' ? 1500 : planName.toLowerCase() === 'premium' ? 3500 : 0;
+        if (!plan) {
             plan = await prisma.sellerPlan.create({
                 data: {
-                    name: planName,
-                    displayName: planName,
-                    monthlyPriceGong: basePrice,
+                    name: 'Monthly',
+                    displayName: 'OpenSlug Merchant Monthly Plan',
+                    monthlyPriceGong: SELLER_MONTHLY_PRICE_NGN,
                     isActive: true,
                 }
             });
-        }
-
-        if (!plan || !plan.isActive) {
-            return res.status(404).json({ success: false, message: 'Plan not found or inactive' });
         }
 
         let store = await prisma.store.findUnique({
@@ -83,39 +81,20 @@ router.post('/initiate-payment', protect, authorize('SELLER', 'PENDING', 'BUYER'
                 data: {
                     sellerId: req.user.id,
                     storeName: `${req.user.fullName || 'User'}'s Store`,
-                    description: 'Global marketplace merchant.',
-                    country: 'USA'
+                    description: 'OpenSlug verified storefront.',
+                    country: 'Nigeria'
                 }
             });
         }
 
-        let basePrice = Number(plan.monthlyPriceGong || 0);
-        
-        const nameLower = plan.name.toLowerCase();
-        if (nameLower === 'premium') basePrice = 3500;
-        else if (nameLower === 'pro') basePrice = 1500;
-        else if (nameLower === 'ultra') basePrice = 3000;
-
-        let price = basePrice;
-        if (isYearly) {
-            if (nameLower === 'premium') price = 35000;
-            else if (nameLower === 'pro') price = 10000;
-            else if (nameLower === 'ultra') price = 20000;
-            else price = basePrice * 12 * 0.8;
-        }
-
-        if (price <= 0) {
-            return res.status(400).json({ success: false, message: 'Free plans do not require payment.' });
-        }
-
-        const selectedPlanName = (plan?.name || planName || 'PRO').toUpperCase();
+        const price = SELLER_MONTHLY_PRICE_NGN;
+        const selectedPlanName = String(planName || 'MONTHLY').toUpperCase();
         const reference = `SELLER_SUB_${selectedPlanName}_${store.id.slice(0, 8)}_${Date.now()}`;
-        const finalCallbackUrl = callback_url || `${process.env.FRONTEND_URL || 'http://localhost:5175'}/seller/subscription`;
+        const finalCallbackUrl = callback_url || `${process.env.FRONTEND_URL || process.env.CLIENT_URL || 'http://localhost:5173'}/seller/subscription`;
 
-        // Initialize Paystack payment
         const paystackResult = await paystackService.initializeTransaction({
             email: req.user.email,
-            amount: price, // Paystack multiplies by 100 internally for kobo
+            amount: price,
             currency: 'NGN',
             reference,
             metadata: {
@@ -123,8 +102,8 @@ router.post('/initiate-payment', protect, authorize('SELLER', 'PENDING', 'BUYER'
                 sellerId: req.user.id,
                 storeId: store.id,
                 planId: plan.id,
-                planName: selectedPlanName,
-                isYearly: !!isYearly
+                planName: 'MONTHLY',
+                amountNgn: price
             },
             callback_url: finalCallbackUrl
         });
@@ -132,7 +111,9 @@ router.post('/initiate-payment', protect, authorize('SELLER', 'PENDING', 'BUYER'
         res.json({
             success: true,
             authorization_url: paystackResult.authorizationUrl,
-            reference: paystackResult.reference
+            reference: paystackResult.reference,
+            amount: price,
+            currency: 'NGN'
         });
     } catch (error) {
         logger.error(`Initiate Payment Error: ${error.message}`);
@@ -164,51 +145,38 @@ router.get('/verify-payment/:reference', protect, authorize('SELLER', 'PENDING',
         }
 
         let isSuccess = false;
-        let planTier = 'PRO';
+        const planTier = 'MONTHLY';
 
-        if (reference.includes('_PREMIUM_')) {
-            planTier = 'PREMIUM';
-        } else if (reference.includes('_ULTRA_')) {
-            planTier = 'ULTRA';
-        } else if (reference.includes('_PRO_')) {
-            planTier = 'PRO';
-        } else if (reference.includes('_BASIC_')) {
-            planTier = 'BASIC';
+        if (!reference) {
+            return res.status(400).json({ success: false, message: 'Payment reference is required.' });
         }
 
-        if (req.query.planName) {
-            planTier = req.query.planName.toUpperCase();
-        }
-
-        if (reference === 'mock-checkout' || reference === 'revenuecat' || reference.startsWith('mock_')) {
-            isSuccess = true;
-        } else {
-            try {
-                const verification = await paystackService.verifyTransaction(reference);
-                isSuccess = verification.status === 'success' || verification.status === true;
-                if (verification.metadata?.planName) {
-                    planTier = verification.metadata.planName.toUpperCase();
-                }
-            } catch (err) {
-                // Dev fallback if Paystack API keys are test or mock reference
-                isSuccess = true;
-            }
+        try {
+            const verification = await paystackService.verifyTransaction(reference);
+            isSuccess = verification.status === 'success' || verification.status === true;
+        } catch (err) {
+            logger.warn(`Paystack verify error for ${reference}: ${err.message}`);
+            isSuccess = false;
         }
 
         if (isSuccess) {
             const plans = await prisma.sellerPlan.findMany();
-            const plan = plans.find(p => p.name.toLowerCase() === planTier.toLowerCase()) || plans[0];
+            const plan = plans.find(p => p.name.toLowerCase() === 'monthly') || plans[0];
 
             await prisma.store.update({
                 where: { id: store.id },
                 data: {
                     sellerPlanId: plan?.id,
-                    sellerTier: planTier
+                    sellerTier: 'MONTHLY',
+                    ...(store.approvalStatus === 'PENDING' ? { approvalStatus: 'APPROVED' } : {})
                 }
             });
 
-            const isYearlyRef = /YEARLY/i.test(reference);
-            const accessExpiry = new Date(Date.now() + (isYearlyRef ? 365 : 30) * 24 * 60 * 60 * 1000);
+            // Extend from remaining expiry if still active, otherwise +30 days from now
+            const currentExpiry = req.user.accessExpiry && new Date(req.user.accessExpiry) > new Date()
+                ? new Date(req.user.accessExpiry).getTime()
+                : Date.now();
+            const accessExpiry = new Date(currentExpiry + SELLER_PLAN_DURATION_DAYS * 24 * 60 * 60 * 1000);
 
             await prisma.user.update({
                 where: { id: req.user.id },
@@ -224,10 +192,15 @@ router.get('/verify-payment/:reference', protect, authorize('SELLER', 'PENDING',
             const redisManager = require('../utils/redisManager');
             await redisManager.delete(`user:${req.user.id}:profile`).catch(() => {});
 
-            return res.json({ success: true, message: 'Paystack subscription verified successfully.', planTier });
+            return res.json({
+                success: true,
+                message: '₦500 monthly subscription verified and store unlocked.',
+                planTier,
+                accessExpiry
+            });
         }
 
-        res.status(400).json({ success: false, message: 'Paystack payment verification failed.' });
+        res.status(400).json({ success: false, message: 'Paystack payment could not be verified.' });
     } catch (error) {
         logger.error(`Verify Payment Error: ${error.message}`);
         res.status(500).json({ success: false, message: 'Error verifying Paystack payment' });
@@ -236,9 +209,9 @@ router.get('/verify-payment/:reference', protect, authorize('SELLER', 'PENDING',
 
 /**
  * POST /api/seller-plans/direct-upgrade
- * Directly upgrade a seller's plan (for dev/test mode or admin override)
+ * Admin-only override to grant a seller plan
  */
-router.post('/direct-upgrade', protect, authorize('SELLER', 'PENDING', 'BUYER', 'COURIER', 'ADMIN'), async (req, res) => {
+router.post('/direct-upgrade', protect, authorize('ADMIN'), async (req, res) => {
     try {
         const { planName } = req.body;
         if (!planName) {

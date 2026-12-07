@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useAnimationLevel } from '../../context/AnimationContext';
 import { fadeUp, pulse } from '../../utils/motionPresets';
 import { Loader2, AlertCircle, CheckCircle2, SearchX, WifiOff, Wrench } from 'lucide-react';
+import OpenSlugLogo from '../shared/OpenSlugLogo';
 
 /**
  * WLoadingManager - Global State Manager
@@ -32,12 +33,7 @@ const WLoadingManager = ({
           className="flex flex-col items-center justify-center p-8 w-full h-full min-h-[200px]"
         >
           {loadingComponent || (
-            <motion.div {...getVariant(pulse)} className="flex flex-col items-center">
-              <Loader2 className="w-10 h-10 text-[var(--accent-gray)] animate-spin mb-4" />
-              <p className="text-[var(--text-muted)] font-medium">
-                {message || 'Please wait...'}
-              </p>
-            </motion.div>
+            <OpenSlugLogo size="4x" isLoading={true} loadingText={message || 'Loading OpenSlug Store...'} />
           )}
         </motion.div>
       )}

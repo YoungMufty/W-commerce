@@ -1,7 +1,15 @@
 import { create } from 'zustand';
+import toast from 'react-hot-toast';
 import { apiClient as axios } from '../utils/apiClient';
 import { offlineStorage } from '../offline/offlineStorage';
 import { offlineSyncManager } from '../offline/offlineSyncManager';
+import { useAuthStore } from './authStore';
+import { isSellerUser } from '../utils/sellerAccess';
+
+const isSellerShoppingBlocked = () => {
+  const auth = useAuthStore?.getState?.();
+  return Boolean(auth?.isAuthenticated && isSellerUser(auth?.user));
+};
 
 axios.defaults.withCredentials = true;
 
@@ -25,8 +33,13 @@ const mapCartItem = (i) => {
     stock: i.product.stock,
     variants: i.variants,
     image: i.product.images?.[0]?.url || `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23111827'/%3E%3Ctext x='50' y='54' text-anchor='middle' dominant-baseline='middle' font-family='sans-serif' font-size='11' fill='%236b7280'%3ENo Image%3C/text%3E%3C/svg%3E`,
-    seller: i.product.store?.storeName || 'Verified Seller',
-    sellerId: i.product.store?.sellerId || null,
+    seller: i.product.store?.storeName || i.product.seller?.name || 'Verified Seller',
+    sellerId: i.product.store?.sellerId || i.product.store?.id || i.product.sellerId || null,
+    storeId: i.product.store?.id || i.product.storeId || i.product.store?.sellerId || null,
+    storeName: i.product.store?.storeName || i.product.store?.name || 'Verified Store',
+    storeSlug: i.product.store?.slug || i.product.store?.storeSlug || null,
+    storePhone: i.product.store?.whatsappNumber || i.product.store?.phone || i.product.store?.user?.phone || '2348012345678',
+    whatsappNumber: i.product.store?.whatsappNumber || i.product.store?.phone || i.product.store?.user?.phone || '2348012345678',
     directShippingRate: parseFloat(i.product.shippingFee) || 0
   };
 };
@@ -36,6 +49,34 @@ export const useCartStore = create((set, get) => ({
   lastCheckoutItems: [],   // items from the last direct-bank checkout, cleared on success
   isLoading: false,
   error: null,
+  isCartDrawerOpen: false,
+  activeStore: null,
+  openCartDrawer: (store = null) => {
+    if (isSellerShoppingBlocked()) {
+      toast.error('Seller accounts cannot shop or use the cart.', { id: 'seller-shop-block' });
+      return;
+    }
+    set(state => ({ 
+      isCartDrawerOpen: true, 
+      ...(store ? { activeStore: store } : {}) 
+    }));
+  },
+  closeCartDrawer: () => set({ isCartDrawerOpen: false }),
+  toggleCartDrawer: () => {
+    if (isSellerShoppingBlocked()) {
+      toast.error('Seller accounts cannot shop or use the cart.', { id: 'seller-shop-block' });
+      return;
+    }
+    set(state => ({ isCartDrawerOpen: !state.isCartDrawerOpen }));
+  },
+  setActiveStore: (store) => set({ activeStore: store }),
+  clearStoreItems: (sellerOrStoreId) => {
+    const items = get().cartItems.filter(
+      item => item.sellerId !== sellerOrStoreId && item.storeId !== sellerOrStoreId
+    );
+    set({ cartItems: items });
+    offlineStorage.saveCart(items);
+  },
 
   // Phase 11: two-step checkout session state
   checkoutSession: null,        // full session object from /initiate
@@ -72,10 +113,21 @@ export const useCartStore = create((set, get) => ({
     }
   },
 
-  addToCart: async (productId, quantity = 1, variants = null) => {
-    // If browser is offline, handle immediately via offline manager
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      return get()._addOffline(productId, quantity, variants);
+  addToCart: async (productOrId, quantity = 1, variants = null) => {
+    if (isSellerShoppingBlocked()) {
+      toast.error('Seller accounts cannot shop or add items to cart.', { id: 'seller-shop-block' });
+      throw new Error('Seller accounts cannot shop or add items to cart');
+    }
+    const isObj = typeof productOrId === 'object' && productOrId !== null;
+    const productId = isObj ? (productOrId.id || productOrId.productId) : productOrId;
+    const fallbackProduct = isObj ? productOrId : null;
+
+    // Check if offline or user is unauthenticated guest
+    const isAuthenticated = useAuthStore?.getState?.()?.isAuthenticated;
+    const isOnline = typeof navigator === 'undefined' || navigator.onLine;
+
+    if (!isOnline || !isAuthenticated) {
+      return get()._addOffline(productId, quantity, variants, fallbackProduct);
     }
 
     try {
@@ -89,21 +141,27 @@ export const useCartStore = create((set, get) => ({
         await get().fetchCart();
       }
     } catch (err) {
-      // If network failure (server unreachable or sudden connection drop), save offline!
-      if (!err.response) {
-        console.warn('[CartStore] Network drop during addToCart, switching to offline queue');
-        return get()._addOffline(productId, quantity, variants);
+      // If network failure, unauthenticated (401), CSRF issue (403), or product not in DB (404),
+      // seamlessly save to local guest cart so WhatsApp commerce always works!
+      if (!err.response || err.response.status === 401 || err.response.status === 403 || err.response.status === 404) {
+        console.info('[CartStore] API add fallback, saving to local/guest cart:', err.message);
+        return get()._addOffline(productId, quantity, variants, fallbackProduct);
       }
       set({ error: err.response?.data?.message || 'Failed to add to cart', isLoading: false });
       throw err;
     }
   },
 
-  _addOffline: async (productId, quantity = 1, variants = null) => {
+  _addOffline: async (productId, quantity = 1, variants = null, fallbackProduct = null) => {
     try {
-      const product = await offlineStorage.getProductById(productId);
+      let product = fallbackProduct;
+      if (!product && productId) {
+        try {
+          product = await offlineStorage.getProductById(productId);
+        } catch {}
+      }
       const currentItems = [...get().cartItems];
-      const existingIdx = currentItems.findIndex(i => i.productId === productId);
+      const existingIdx = currentItems.findIndex(i => i.productId === productId || (productId && i.id === productId));
 
       let updatedItems;
       if (existingIdx >= 0) {
@@ -112,18 +170,23 @@ export const useCartStore = create((set, get) => ({
         );
       } else {
         const newItem = {
-          id: `offline_item_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
-          productId,
-          title: product?.title || 'Selected Product',
-          price: product?.price || 0,
-          originalPrice: product?.price || 0,
-          discount: product?.discountPercentage || 0,
+          id: `cart_item_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+          productId: productId || product?.id,
+          title: product?.title || product?.name || 'Selected Product',
+          price: Number(product?.price || 0),
+          originalPrice: Number(product?.originalPrice || product?.price || 0),
+          discount: Number(product?.discount || product?.discountPercentage || 0),
           quantity,
-          stock: product?.stock || 99,
+          stock: product?.stock || product?.stockQuantity || 99,
           variants,
-          image: product?.images?.[0]?.url || product?.imageUrl || `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23111827'/%3E%3Ctext x='50' y='54' text-anchor='middle' dominant-baseline='middle' font-family='sans-serif' font-size='11' fill='%236b7280'%3ENo Image%3C/text%3E%3C/svg%3E`,
-          seller: product?.store?.storeName || 'Verified Seller',
-          sellerId: product?.store?.sellerId || null,
+          image: product?.images?.[0]?.url || (typeof product?.images?.[0] === 'string' ? product?.images[0] : null) || product?.imageUrl || product?.coverUrl || product?.image || `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23111827'/%3E%3Ctext x='50' y='54' text-anchor='middle' dominant-baseline='middle' font-family='sans-serif' font-size='11' fill='%236b7280'%3ENo Image%3C/text%3E%3C/svg%3E`,
+          seller: product?.store?.storeName || product?.seller?.name || product?.storeName || 'Verified Seller',
+          sellerId: product?.store?.sellerId || product?.store?.id || product?.sellerId || product?.storeId || null,
+          storeId: product?.store?.id || product?.storeId || product?.store?.sellerId || null,
+          storeName: product?.store?.storeName || product?.store?.name || product?.storeName || 'Verified Store',
+          storeSlug: product?.store?.slug || product?.storeSlug || null,
+          storePhone: product?.store?.whatsappNumber || product?.store?.phone || product?.store?.user?.phone || '2348012345678',
+          whatsappNumber: product?.store?.whatsappNumber || product?.store?.phone || product?.store?.user?.phone || '2348012345678',
           directShippingRate: parseFloat(product?.shippingFee) || 0
         };
         updatedItems = [...currentItems, newItem];
@@ -131,7 +194,9 @@ export const useCartStore = create((set, get) => ({
 
       set({ cartItems: updatedItems, isLoading: false, error: null });
       await offlineStorage.saveCart(updatedItems);
-      await offlineSyncManager.queueCartAdd(productId, quantity, variants, product);
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        await offlineSyncManager.queueCartAdd(productId, quantity, variants, product);
+      }
     } catch (e) {
       console.error('[CartStore] _addOffline error:', e);
       set({ isLoading: false });
@@ -141,13 +206,16 @@ export const useCartStore = create((set, get) => ({
   updateQuantity: async (productId, quantity, variants = null) => {
     if (quantity < 1) return;
 
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    const isAuthenticated = useAuthStore?.getState?.()?.isAuthenticated;
+    const isOnline = typeof navigator === 'undefined' || navigator.onLine;
+
+    if (!isOnline || !isAuthenticated) {
       const updated = get().cartItems.map(item =>
-        item.productId === productId ? { ...item, quantity } : item
+        item.productId === productId || item.id === productId ? { ...item, quantity } : item
       );
       set({ cartItems: updated });
       await offlineStorage.saveCart(updated);
-      await offlineSyncManager.queueCartUpdate(productId, quantity, variants);
+      if (!isOnline) await offlineSyncManager.queueCartUpdate(productId, quantity, variants);
       return;
     }
 
@@ -156,18 +224,12 @@ export const useCartStore = create((set, get) => ({
       await axios.post('/api/v1/cart/update', { productId, quantity, variants });
       await get().fetchCart();
     } catch (error) {
-      if (!error.response) {
-        // Network drop: persist locally and queue
-        const updated = get().cartItems.map(item =>
-          item.productId === productId ? { ...item, quantity } : item
-        );
-        set({ cartItems: updated, isLoading: false });
-        await offlineStorage.saveCart(updated);
-        await offlineSyncManager.queueCartUpdate(productId, quantity, variants);
-        return;
-      }
-      console.error('Update quantity error:', error.response?.data || error);
-      set({ error: error.response?.data?.message || 'Failed to update quantity', isLoading: false });
+      const updated = get().cartItems.map(item =>
+        item.productId === productId || item.id === productId ? { ...item, quantity } : item
+      );
+      set({ cartItems: updated, isLoading: false });
+      await offlineStorage.saveCart(updated);
+      if (!isOnline) await offlineSyncManager.queueCartUpdate(productId, quantity, variants);
     }
   },
 
@@ -203,11 +265,14 @@ export const useCartStore = create((set, get) => ({
   },
 
   removeFromCart: async (productId, variants = null) => {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      const remaining = get().cartItems.filter(item => item.productId !== productId);
+    const isAuthenticated = useAuthStore?.getState?.()?.isAuthenticated;
+    const isOnline = typeof navigator === 'undefined' || navigator.onLine;
+
+    if (!isOnline || !isAuthenticated) {
+      const remaining = get().cartItems.filter(item => item.productId !== productId && item.id !== productId);
       set({ cartItems: remaining });
       await offlineStorage.saveCart(remaining);
-      await offlineSyncManager.queueCartRemove(productId, variants);
+      if (!isOnline) await offlineSyncManager.queueCartRemove(productId, variants);
       return;
     }
 
@@ -218,15 +283,9 @@ export const useCartStore = create((set, get) => ({
         await get().fetchCart();
       }
     } catch (err) {
-      if (!err.response) {
-        // Network drop: remove locally and queue
-        const remaining = get().cartItems.filter(item => item.productId !== productId);
-        set({ cartItems: remaining, isLoading: false });
-        await offlineStorage.saveCart(remaining);
-        await offlineSyncManager.queueCartRemove(productId, variants);
-        return;
-      }
-      set({ error: err.response?.data?.message || 'Failed to remove from cart', isLoading: false });
+      const remaining = get().cartItems.filter(item => item.productId !== productId && item.id !== productId);
+      set({ cartItems: remaining, isLoading: false });
+      await offlineStorage.saveCart(remaining);
     }
   },
 

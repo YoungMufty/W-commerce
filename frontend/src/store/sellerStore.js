@@ -207,15 +207,21 @@ export const useSellerStore = create((set, get) => ({
     }
   },
 
-  deleteProduct: async (productId) => {
+  deleteProduct: async (productId, permanent = false) => {
     try {
       set({ isLoading: true });
-      const response = await axios.delete(`/api/v1/products/${productId}`);
+      const url = permanent 
+        ? `/api/v1/products/${productId}?permanent=true` 
+        : `/api/v1/products/${productId}`;
+      const response = await axios.delete(url);
       if (response.data.success) {
         set((state) => ({
-          products: state.products.filter(p => p.id !== productId),
+          products: state.products.filter(p => p.id !== productId && p._id !== productId),
           isLoading: false
         }));
+        try {
+          await get().fetchSellerProducts();
+        } catch (_) {}
         return true;
       }
       return false;

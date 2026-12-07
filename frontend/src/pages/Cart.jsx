@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Trash2, ShieldCheck, ArrowRight, ShoppingBag, MapPin, CreditCard, CheckCircle2, Clock, Printer, Zap, X, Wallet, Truck, ChevronDown, Bookmark, WifiOff } from 'lucide-react';
+import { Trash2, ShieldCheck, ArrowRight, ShoppingBag, MapPin, CheckCircle2, Clock, Printer, Zap, X, Truck, ChevronDown, ChevronLeft, ChevronRight, Store, Bookmark, WifiOff, Banknote, Building2, Copy, Check, Upload, FileImage, Receipt } from 'lucide-react';
 import { apiClient as axios } from '@/utils/apiClient';
 import { useCartStore } from '../store/cartStore';
 import { useBuyerStore } from '../store/buyerStore';
@@ -11,6 +11,16 @@ import { useAuthStore } from '../store/authStore';
 import { ErrorState } from '../components/shared/ErrorState';
 import { WImageLoader } from '../components/motion/WImageLoader';
 import { useOffline } from '../offline/useOffline';
+import { BankLogoBadge, CircularBankLogoStrip, matchBankPreset, normalizeBankAccounts } from '../components/shared/BankLogoBadge';
+import PrintableReceiptModal from '../components/buyer/PrintableReceiptModal';
+import { consolidateOrderItems } from '../utils/orderItemUtils';
+import {
+  CAMPAIGN_PROMOS,
+  getCampaignPreset,
+  readCachedCampaignPromosForItems,
+  resolveStoreCampaignPromoCode,
+  saveOrderPromoCardMeta,
+} from '../data/campaignPromos';
 
 const Cart = () => {
   const { isOnline, pendingCount } = useOffline();
@@ -20,11 +30,10 @@ const Cart = () => {
   const [checkoutStep, setCheckoutStep] = useState(1);
   const [priceChanges, setPriceChanges] = useState([]);
   const [isVerifying, setIsVerifying] = useState(false);
-  const [timeLeft, setTimeLeft] = useState(900); // 15 mins
-  const [selectedShipping, setSelectedShipping] = useState('hub');
+  const [selectedShipping, setSelectedShipping] = useState('direct');
   const [selectedAddress, setSelectedAddress] = useState(null); // index into profile.addresses
-  const [selectedPayment, setSelectedPayment] = useState('paystack');
-  const [walletBalance, setWalletBalance] = useState(null);
+  const [selectedPayment, setSelectedPayment] = useState('direct_bank');
+
   const [orderReceipt, setOrderReceipt] = useState(null);
   const [gamificationReward, setGamificationReward] = useState(null);
   const [checkoutError, setCheckoutError] = useState(null);
@@ -35,16 +44,36 @@ const Cart = () => {
   // Direct Payment Proof Modal States
   const [isProofModalOpen, setIsProofModalOpen] = useState(false);
   const [proofSellerBank, setProofSellerBank] = useState(null);
+  const [sellerBankList, setSellerBankList] = useState([]);
+  const [selectedBankIndex, setSelectedBankIndex] = useState(0);
   const [proofSellerName, setProofSellerName] = useState(null);
   const [proofOrderId, setProofOrderId] = useState(null);
   const [proofFile, setProofFile] = useState(null);
+  const [proofPreviewUrl, setProofPreviewUrl] = useState('');
   const [proofTransactionRef, setProofTransactionRef] = useState('');
   const [isUploadingProof, setIsUploadingProof] = useState(false);
   const [loadingStep, setLoadingStep] = useState(0);
   const [proofDeliveryAddress, setProofDeliveryAddress] = useState('');
   const [proofUploadSuccess, setProofUploadSuccess] = useState(false);
   const [finalReceipt, setFinalReceipt] = useState(null);
+  const [copiedBankAcct, setCopiedBankAcct] = useState(false);
+  const [submittedReceiptOrder, setSubmittedReceiptOrder] = useState(null);
+  const [isPrintableReceiptOpen, setIsPrintableReceiptOpen] = useState(false);
+  const [sellerPaymentPrefs, setSellerPaymentPrefs] = useState({
+    directBank: true,
+    fintechTransfer: true,
+    cod: true,
+    whatsappPay: true,
+  });
+  const [buyerTransferFromBank, setBuyerTransferFromBank] = useState('');
   
+  // Horizontal Swipable Store Card Deck & Per-Store Checkout State
+  const [activeStoreIndex, setActiveStoreIndex] = useState(0);
+  const [bundleItemIdxBySeller, setBundleItemIdxBySeller] = useState({});
+  const storeCarouselRef = useRef(null);
+  const storeCardRefs = useRef([]);
+  const dragScrollRef = useRef({ active: false, startX: 0, startScrollLeft: 0 });
+
   // Promo Code States
   const [promoCodeInput, setPromoCodeInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState(null);
@@ -54,18 +83,37 @@ const Cart = () => {
   useEffect(() => {
     if (cartItems.length > 0) {
       const sellerIds = [...new Set(cartItems.map(i => i.sellerId).filter(Boolean))];
-      Promise.all(sellerIds.map(id => axios.get(`/api/v1/promo/public/${id}`)))
+      const cachedPromos = readCachedCampaignPromosForItems(cartItems).map((c) => {
+        const preset = getCampaignPreset(c.id);
+        return {
+          id: `campaign-${c.id}-${c.promoCode || preset.defaultCode}`,
+          code: String(c.promoCode || preset.defaultCode).toUpperCase(),
+          discountType: c.benefitType === 'FREE_DELIVERY' ? 'FREE_DELIVERY' : (c.benefitType === 'FIXED' ? 'FIXED' : 'PERCENTAGE'),
+          discountValue: Number(c.discountPercent ?? c.discountValue ?? preset.discountValue ?? 20),
+          sellerId: c.sellerId,
+          promoCard: c,
+        };
+      });
+
+      Promise.all(sellerIds.map(id => axios.get(`/api/v1/promo/public/${id}`).catch(() => ({ data: { data: [] } }))))
         .then(responses => {
-          const promos = responses.flatMap(r => r.data.data || []);
-          setAvailablePromos(promos);
+          const remotePromos = responses.flatMap(r => r.data?.data || []);
+          const seenCodes = new Set(remotePromos.map((p) => String(p.code || '').toUpperCase()));
+          const merged = [
+            ...remotePromos,
+            ...cachedPromos.filter((cp) => !seenCodes.has(cp.code)),
+          ];
+          setAvailablePromos(merged);
         })
-        .catch(err => console.error('Failed to fetch store promos', err));
+        .catch(() => {
+          setAvailablePromos(cachedPromos);
+        });
     } else {
       setAvailablePromos([]);
     }
   }, [cartItems]);
 
-  // Auto-apply AI Negotiated Promo Code from URL or PayAI handover
+  // Auto-apply AI Negotiated or Store Campaign Promo Code from URL / promo tab
   useEffect(() => {
     const searchParams = new URLSearchParams(location.search);
     const promoFromUrl = searchParams.get('promo');
@@ -75,6 +123,7 @@ const Cart = () => {
     if (codeToApply && cartItems.length > 0 && !appliedPromo) {
       const cleanCode = codeToApply.trim().toUpperCase();
       setPromoCodeInput(cleanCode);
+      const cachedCampaigns = readCachedCampaignPromosForItems(cartItems);
       axios.post('/api/v1/promo/validate', {
         code: cleanCode,
         productIds: cartItems.map(i => i.productId || i.id),
@@ -82,12 +131,18 @@ const Cart = () => {
       }).then(res => {
         if (res.data.success && (res.data.promoCode || res.data.data)) {
           const promoObj = res.data.promoCode || res.data.data;
-          setAppliedPromo(promoObj);
+          const enriched = resolveStoreCampaignPromoCode({ code: cleanCode, storeCampaigns: cachedCampaigns, cartItems });
+          setAppliedPromo(promoObj.promoCard ? promoObj : { ...promoObj, ...(enriched?.promoObj?.promoCard ? { promoCard: enriched.promoObj.promoCard, benefitType: enriched.promoObj.benefitType } : {}) });
           sessionStorage.removeItem('auto_apply_promo');
-          toast.success(`🎉 AI Negotiated Deal Code "${promoObj.code}" applied!`, { icon: '🏷️' });
+          toast.success(`🎉 Promo code "${promoObj.code}" applied!`, { icon: '🏷️' });
         }
-      }).catch(err => {
-        console.warn('Auto promo validation notice:', err.message);
+      }).catch(() => {
+        const localRes = resolveStoreCampaignPromoCode({ code: cleanCode, storeCampaigns: cachedCampaigns, cartItems });
+        if (localRes?.promoObj) {
+          setAppliedPromo(localRes.promoObj);
+          sessionStorage.removeItem('auto_apply_promo');
+          toast.success(`🎉 Campaign "${localRes.promoObj.promoCard?.headline || cleanCode}" applied!`, { icon: '🏷️' });
+        }
       });
     }
   }, [location.search, cartItems, appliedPromo]);
@@ -119,17 +174,66 @@ const Cart = () => {
     }
     
     if (fetchProfile) fetchProfile();
-    // Fetch wallet balance so buyer can see it during checkout
-    axios.get('/api/v1/wallet/summary')
-      .then(r => setWalletBalance(r.data.summary?.balance ?? r.data.data?.balance ?? r.data.wallet?.balance ?? null))
-      .catch(() => {});
     const reward = sessionStorage.getItem('gamificationReward');
     if (reward) setGamificationReward(reward);
-    const timer = setInterval(() => {
-      setTimeLeft(prev => prev > 0 ? prev - 1 : 0);
-    }, 1000);
-    return () => clearInterval(timer);
   }, [fetchCart, fetchProfile]);
+
+  const sellerGroups = useMemo(() => {
+    const map = new Map();
+    cartItems.forEach((item) => {
+      const sellerName = item.seller || item.storeName || 'Verified Seller';
+      if (!map.has(sellerName)) {
+        map.set(sellerName, {
+          sellerName,
+          storeSlug: item.storeSlug || null,
+          items: [],
+          subtotal: 0,
+          directShipping: 0,
+          itemCount: 0,
+        });
+      }
+      const grp = map.get(sellerName);
+      grp.items.push(item);
+      grp.subtotal += Number(item.price || 0) * Number(item.quantity || 1);
+      grp.directShipping += Number(item.directShippingRate || 0) * Number(item.quantity || 1);
+      grp.itemCount += Number(item.quantity || 1);
+    });
+    return Array.from(map.values());
+  }, [cartItems]);
+
+  const safeStoreIndex = sellerGroups.length > 0 ? Math.min(activeStoreIndex, sellerGroups.length - 1) : 0;
+  const activeStoreGroup = sellerGroups[safeStoreIndex] || null;
+  const scopedCartItems = activeStoreGroup?.items || [];
+
+  const scrollToStoreCard = (idx) => {
+    if (sellerGroups.length === 0) return;
+    const clamped = Math.max(0, Math.min(idx, sellerGroups.length - 1));
+    setActiveStoreIndex(clamped);
+    const container = storeCarouselRef.current;
+    const target = storeCardRefs.current[clamped];
+    if (container && target) {
+      const left = target.offsetLeft - container.offsetLeft - Math.max(0, (container.clientWidth - target.clientWidth) / 2);
+      container.scrollTo({ left: Math.max(0, left), behavior: 'smooth' });
+    }
+  };
+
+  useEffect(() => {
+    if (activeStoreIndex >= sellerGroups.length && sellerGroups.length > 0) {
+      setActiveStoreIndex(sellerGroups.length - 1);
+    }
+  }, [sellerGroups.length, activeStoreIndex]);
+
+  useEffect(() => {
+    if (location.state?.highlightSeller && sellerGroups.length > 0) {
+      const targetName = String(location.state.highlightSeller).toLowerCase();
+      const matchedIdx = sellerGroups.findIndex(
+        (g) => String(g.sellerName).toLowerCase() === targetName
+      );
+      if (matchedIdx >= 0) {
+        setTimeout(() => scrollToStoreCard(matchedIdx), 60);
+      }
+    }
+  }, [location.state?.highlightSeller, sellerGroups.length]);
 
   useEffect(() => {
     // If we navigated here from PortfolioCartModal with quickCheckoutSeller
@@ -257,12 +361,6 @@ const Cart = () => {
     }
   }, [location.search, navigate, fetchCart]);
 
-  const formatTime = (seconds) => {
-    const m = Math.floor(seconds / 60);
-    const s = seconds % 60;
-    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-  };
-
   const getShippingAddress = () => {
     // Always return the buyer's real address. The backend uses 'isConsolidated' flag to know if it's hub pickup.
     const addresses = profile?.addresses || [];
@@ -290,6 +388,34 @@ const Cart = () => {
     };
   };
 
+  useEffect(() => {
+    if (checkoutStep === 3 && activeStoreGroup?.sellerName) {
+      axios
+        .get(`/api/v1/stores/bank-details/${encodeURIComponent(activeStoreGroup.sellerName)}`)
+        .then((res) => {
+          const bd = res.data?.bankDetails;
+          const prefs = res.data?.paymentMethods || bd?.paymentMethods;
+          if (prefs && typeof prefs === 'object') {
+            setSellerPaymentPrefs((prev) => ({ ...prev, ...prefs }));
+            if (prefs.cod === false && prefs.directBank !== false) {
+              setSelectedPayment('direct_bank');
+            }
+          }
+          const list = normalizeBankAccounts({
+            ...(bd || {}),
+            bankAccounts: res.data?.bankAccounts || bd?.bankAccounts || [],
+          });
+          if (list.length > 0) {
+            setSellerBankList(list);
+            const defIdx = Math.max(0, list.findIndex((b) => b.isDefault));
+            setSelectedBankIndex(defIdx);
+            setProofSellerBank(list[defIdx]);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [checkoutStep, activeStoreGroup?.sellerName]);
+
   const handleDirectCheckout = async (sellerName) => {
     if (!profile?.addresses?.length) {
       toast.error('Please add a delivery address in your profile before checking out.');
@@ -307,6 +433,13 @@ const Cart = () => {
       
       const res = await axios.get(`/api/v1/stores/bank-details/${encodeURIComponent(sellerName)}`);
       const bankDetails = res.data.bankDetails;
+      const bankList = normalizeBankAccounts({
+        ...bankDetails,
+        bankAccounts: res.data.bankAccounts || bankDetails?.bankAccounts || [],
+      });
+      setSellerBankList(bankList);
+      const defIdx = Math.max(0, bankList.findIndex((b) => b.isDefault));
+      setSelectedBankIndex(defIdx);
       
       setSelectedPayment('direct_bank');
       
@@ -348,9 +481,17 @@ const Cart = () => {
 
       setFinalReceipt({ subtotal: mSub, gamificationDiscountAmount: mDisc, shipping: mShip, total: proofTotal, promoDiscount: mPromoDisc, adDiscountAmount: mAdDisc });
       
-      // Open Premium Green Modal with Seller Bank Details
-      setProofSellerBank(bankDetails);
+      // Open Upgraded Multi-Bank Direct Transfer Modal
+      setProofSellerBank(bankList[defIdx] || bankDetails);
       setProofOrderId(null); // We will create it on upload
+      setProofUploadSuccess(false);
+      setSubmittedReceiptOrder(null);
+      if (!proofDeliveryAddress.trim()) {
+        const addr = getShippingAddress();
+        if (addr?.street && addr.street !== '123 Guest St') {
+          setProofDeliveryAddress([addr.street, addr.city, addr.state, addr.country].filter(Boolean).join(', '));
+        }
+      }
       setIsProofModalOpen(true);
       
     } catch (err) {
@@ -360,20 +501,39 @@ const Cart = () => {
 
   const handleApplyPromoCode = async () => {
     if (!promoCodeInput.trim()) return;
+    const cleanCode = promoCodeInput.trim().toUpperCase();
+    const targetItems = scopedCartItems.length > 0 ? scopedCartItems : cartItems;
+    const cachedCampaigns = readCachedCampaignPromosForItems(targetItems);
+
     try {
-      const cleanCode = promoCodeInput.trim().toUpperCase();
       const res = await axios.post('/api/v1/promo/validate', {
         code: cleanCode,
-        productIds: cartItems.map(i => i.productId || i.id),
-        orderTotal: cartItems.reduce((acc, item) => acc + (item.price * item.quantity), 0)
+        productIds: targetItems.map(i => i.productId || i.id),
+        orderTotal: targetItems.reduce((acc, item) => acc + (item.price * item.quantity), 0)
       });
       if (res.data.success) {
         const promoObj = res.data.promoCode || res.data.data;
-        setAppliedPromo(promoObj);
+        const enriched = resolveStoreCampaignPromoCode({ code: cleanCode, storeCampaigns: cachedCampaigns, cartItems: targetItems });
+        setAppliedPromo(promoObj.promoCard ? promoObj : {
+          ...promoObj,
+          ...(enriched?.promoObj?.promoCard ? { promoCard: enriched.promoObj.promoCard, benefitType: enriched.promoObj.benefitType } : {})
+        });
         toast.success(`Promo code "${promoObj.code}" applied successfully!`, { icon: '🎉' });
+        return;
       }
     } catch (err) {
-      toast.error('Failed to apply promo code: ' + (err.response?.data?.message || err.message));
+      const localMatch = resolveStoreCampaignPromoCode({
+        code: cleanCode,
+        storeCampaigns: cachedCampaigns,
+        cartItems: targetItems,
+      });
+      if (localMatch?.promoObj) {
+        setAppliedPromo(localMatch.promoObj);
+        toast.success(`Promo card "${localMatch.promoObj.promoCard?.headline}" (${cleanCode}) applied!`, { icon: '🎉' });
+        return;
+      }
+      const msg = localMatch?.error || err.response?.data?.message || err.message;
+      toast.error('Failed to apply promo code: ' + msg);
       setAppliedPromo(null);
     }
   };
@@ -391,44 +551,111 @@ const Cart = () => {
       
       // Multi-step Loading Animation
       setLoadingStep(1); // Calculating Total Price...
-      await new Promise(r => setTimeout(r, 1000));
       
-      // 1. Create the order FIRST
-      const items = cartItems.filter(i => i.seller === proofSellerName).map(item => ({
-        productId: item.productId,
-        quantity: item.quantity,
-        variants: item.variants
-      }));
-      
-      const res = await axios.post('/api/v1/checkout', {
-        isConsolidated: false,
-        paymentMethod: 'direct_bank',
-        items,
-        fromCart: false,
-        clearCart: true,
-        addressData: getShippingAddress(),
-        gamificationReward: gamificationReward,
-        promoCode: appliedPromo?.code
-      });
-      const orderId = res.data.marketplaceOrder.id;
-      setProofOrderId(orderId);
+      // 1. Reuse existing pending order from handleCheckout when present, or create one now
+      let orderId = proofOrderId;
+      if (!orderId) {
+        const targetItems = proofSellerName
+          ? cartItems.filter(i => i.seller === proofSellerName)
+          : scopedCartItems;
+        const items = targetItems.map(item => ({
+          productId: item.productId,
+          quantity: item.quantity,
+          variants: item.variants
+        }));
+
+        const res = await axios.post('/api/v1/checkout', {
+          isConsolidated: false,
+          paymentMethod: 'direct_bank',
+          items,
+          fromCart: false,
+          clearCart: true,
+          addressData: getShippingAddress(),
+          gamificationReward: gamificationReward,
+          promoCode: appliedPromo?.code
+        });
+        orderId = res.data.marketplaceOrder.id;
+        setProofOrderId(orderId);
+      }
       
       setLoadingStep(2); // Checking Proof...
-      await new Promise(r => setTimeout(r, 1500));
 
       setLoadingStep(3); // Finalizing Payment...
       
       // 2. Upload the proof
+      const chosenBank = sellerBankList[selectedBankIndex] || proofSellerBank;
       const formData = new FormData();
       formData.append('orderId', orderId);
       formData.append('proof', proofFile);
       formData.append('transactionRef', proofTransactionRef);
-      formData.append('bankName', proofSellerBank?.bankName || 'Direct Bank');
-      formData.append('accountNumber', proofSellerBank?.accountNumber || '');
+      formData.append('bankName', chosenBank?.bankName || 'Direct Bank');
+      formData.append('accountNumber', chosenBank?.accountNumber || '');
+      formData.append('accountName', chosenBank?.accountName || '');
       formData.append('deliveryAddress', proofDeliveryAddress);
 
-      await axios.post(`/api/v1/checkout/${orderId}/upload-proof`, formData);
+      const uploadRes = await axios.post(`/api/v1/checkout/${orderId}/upload-proof`, formData);
+      const returnedOrder = uploadRes.data?.order || {};
+      const snapshotItems = consolidateOrderItems(
+        (proofSellerName
+          ? cartItems.filter((i) => i.seller === proofSellerName)
+          : scopedCartItems
+        ).map((it) => ({
+          productId: it.productId || it.id,
+          product: { id: it.productId || it.id, title: it.title, price: it.price, image: it.image, store: { storeName: proofSellerName || it.seller } },
+          quantity: it.quantity,
+          priceAtTime: it.price,
+        }))
+      );
+
+      const appliedCardMeta = appliedPromo ? {
+        ...(appliedPromo.promoCard || {
+          id: 'custom-promo',
+          name: appliedPromo.code,
+          headline: `PROMO ${appliedPromo.code}`,
+          badgeText: isFreeDeliveryPromo
+            ? 'FREE DELIVERY 🚚'
+            : appliedPromo.discountType === 'PERCENTAGE'
+              ? `${appliedPromo.discountValue}% OFF`
+              : `₦${appliedPromo.discountValue} OFF`,
+          promoCode: appliedPromo.code,
+          benefitType: appliedPromo.benefitType || appliedPromo.discountType,
+          imageUrl: isFreeDeliveryPromo ? '/campaigns/home-delivery.jpg' : '/campaigns/add-to-cart.png',
+        }),
+        discountSaved: calculatedPromoDiscount,
+        freeDeliveryApplied: isFreeDeliveryPromo,
+      } : null;
+
+      saveOrderPromoCardMeta(
+        [returnedOrder.id, orderId, proofTransactionRef],
+        appliedCardMeta
+      );
+
+      const receiptPayload = {
+        ...returnedOrder,
+        id: returnedOrder.id || orderId,
+        createdAt: returnedOrder.createdAt || new Date().toISOString(),
+        paymentMethod: 'DIRECT_BANK',
+        paymentStatus: 'PENDING_VERIFICATION',
+        totalAmount: proofTotal,
+        shippingCost: finalReceipt?.shipping ?? shipping ?? 0,
+        shippingAddress: proofDeliveryAddress,
+        bankName: chosenBank?.bankName || 'Direct Bank Transfer',
+        accountNumber: chosenBank?.accountNumber || '',
+        accountName: chosenBank?.accountName || '',
+        transactionRef: proofTransactionRef,
+        proofUrl: uploadRes.data?.proofUrl || proofPreviewUrl,
+        promoCode: appliedPromo?.code || returnedOrder.promoCode || null,
+        promoDiscount: calculatedPromoDiscount,
+        promoCard: appliedCardMeta,
+        items: returnedOrder.items?.length ? consolidateOrderItems(returnedOrder.items) : snapshotItems,
+        seller: returnedOrder.seller || { store: { storeName: proofSellerName || activeStoreGroup?.sellerName || 'Verified Seller Store' } },
+      };
+
+      setSubmittedReceiptOrder(receiptPayload);
+      setOrderReceipt(receiptPayload);
+      setProofSellerBank(chosenBank || proofSellerBank);
       setProofUploadSuccess(true);
+      try { celebrate('success'); } catch {}
       // Refresh cart from backend — checkout API cleared purchased items server-side
       fetchCart();
       
@@ -442,6 +669,11 @@ const Cart = () => {
 
   const handleCheckout = async () => {
     try {
+      if (scopedCartItems.length === 0) {
+        toast.error('No items selected in this store.');
+        return;
+      }
+
       if (selectedPayment === 'direct_bank') {
          const isConsolidated = selectedShipping === 'hub';
          const verification = await verifyCartPrices();
@@ -452,7 +684,7 @@ const Cart = () => {
            return;
          }
          
-         const items = cartItems.map(item => ({
+         const items = scopedCartItems.map(item => ({
            productId: item.productId,
            quantity: item.quantity,
            variants: item.variants
@@ -463,7 +695,7 @@ const Cart = () => {
            paymentMethod: 'direct_bank',
            items,
            fromCart: false,
-           clearCart: true,
+           clearCart: false,
            addressData: getShippingAddress(),
            gamificationReward: gamificationReward,
            promoCode: appliedPromo?.code
@@ -471,16 +703,39 @@ const Cart = () => {
          const result = res.data;
          
          setFinalReceipt({ subtotal, gamificationDiscountAmount, shipping, total, promoDiscount: calculatedPromoDiscount, adDiscountAmount: calculatedAdDiscount });
+         const sellerNameResolved = activeStoreGroup ? activeStoreGroup.sellerName : null;
+         setProofSellerName(sellerNameResolved);
          setProofOrderId(result.marketplaceOrder.id);
-         setProofSellerBank(result.bankDetails);
+
+         // Prefer full multi-bank list from seller store endpoint or checkout payload
+         let resolvedList = normalizeBankAccounts({
+           ...(result.bankDetails || {}),
+           bankAccounts: result.bankAccounts || result.bankDetails?.bankAccounts || [],
+         });
+         if (sellerNameResolved) {
+           try {
+             const bRes = await axios.get(`/api/v1/stores/bank-details/${encodeURIComponent(sellerNameResolved)}`);
+             const fetchedList = normalizeBankAccounts({
+               ...(bRes.data?.bankDetails || {}),
+               bankAccounts: bRes.data?.bankAccounts || bRes.data?.bankDetails?.bankAccounts || [],
+             });
+             if (fetchedList.length > 0) resolvedList = fetchedList;
+           } catch {}
+         }
+         setSellerBankList(resolvedList);
+         const defIdx = Math.max(0, resolvedList.findIndex((b) => b.isDefault));
+         setSelectedBankIndex(defIdx);
+         setProofSellerBank(resolvedList[defIdx] || result.bankDetails);
+         setProofUploadSuccess(false);
+         setSubmittedReceiptOrder(null);
+         if (!proofDeliveryAddress.trim()) {
+           const addr = getShippingAddress();
+           if (addr?.street && addr.street !== '123 Guest St') {
+             setProofDeliveryAddress([addr.street, addr.city, addr.state, addr.country].filter(Boolean).join(', '));
+           }
+         }
          setIsProofModalOpen(true);
          return;
-      }
-
-      // Wallet balance check before sending request
-      if (selectedPayment === 'wallet' && walletBalance !== null && walletBalance < total) {
-        toast.error(`Insufficient wallet balance. You have ₦${Number(walletBalance).toFixed(2)} but need ₦${total.toFixed(2)}.`);
-        return;
       }
 
       const verification = await verifyCartPrices();
@@ -497,9 +752,33 @@ const Cart = () => {
         paymentMethod: selectedPayment,
         shippingAddress: getShippingAddress(),
         gamificationReward: gamificationReward,
-        promoCode: appliedPromo?.code
+        promoCode: appliedPromo?.code,
+        sellerOnly: activeStoreGroup?.sellerName
       });
       
+      const appliedCardMeta = appliedPromo ? {
+        ...(appliedPromo.promoCard || {
+          id: 'custom-promo',
+          name: appliedPromo.code,
+          headline: `PROMO ${appliedPromo.code}`,
+          badgeText: isFreeDeliveryPromo
+            ? 'FREE DELIVERY 🚚'
+            : appliedPromo.discountType === 'PERCENTAGE'
+              ? `${appliedPromo.discountValue}% OFF`
+              : `₦${appliedPromo.discountValue} OFF`,
+          promoCode: appliedPromo.code,
+          benefitType: appliedPromo.benefitType || appliedPromo.discountType,
+          imageUrl: isFreeDeliveryPromo ? '/campaigns/home-delivery.jpg' : '/campaigns/add-to-cart.png',
+        }),
+        discountSaved: calculatedPromoDiscount,
+        freeDeliveryApplied: isFreeDeliveryPromo,
+      } : null;
+
+      saveOrderPromoCardMeta(
+        [result.orderId, result.reference, result.paymentReference, result.order?.id],
+        appliedCardMeta
+      );
+
       if (result.authorization_url || result.payment_url || result.link) {
         if (result.orderId || result.reference) {
           sessionStorage.setItem('pending_checkout', JSON.stringify({
@@ -512,9 +791,9 @@ const Cart = () => {
         return;
       }
 
-      // Wallet / COD / direct — show receipt
-      setFinalReceipt({ subtotal, gamificationDiscountAmount, shipping, total, promoDiscount: calculatedPromoDiscount, adDiscountAmount: calculatedAdDiscount });
-      setOrderReceipt(result.order || result);
+      // COD / direct — show receipt
+      setFinalReceipt({ subtotal, gamificationDiscountAmount, shipping, total, promoDiscount: calculatedPromoDiscount, adDiscountAmount: calculatedAdDiscount, promoCard: appliedCardMeta });
+      setOrderReceipt({ ...(result.order || result), promoCode: appliedPromo?.code || result.order?.promoCode, promoDiscount: calculatedPromoDiscount, promoCard: appliedCardMeta });
       fetchCart();
       celebrate('success');
       setCheckoutStep(4);
@@ -525,9 +804,106 @@ const Cart = () => {
     }
   };
 
+  const handleContinueToShipping = async (storeIdx = null) => {
+    if (storeIdx !== null) {
+      setActiveStoreIndex(storeIdx);
+    }
+    const targetItems = storeIdx !== null
+      ? (sellerGroups[storeIdx]?.items || [])
+      : scopedCartItems;
+    if (targetItems.length === 0) {
+      toast.error('No items selected in this store.');
+      return;
+    }
+    if (!isOnline) {
+      toast.error('You are offline. Connect to the internet to verify inventory and proceed with checkout.');
+      return;
+    }
+    setIsVerifying(true);
+    try {
+      const verification = await verifyCartPrices();
+      setIsVerifying(false);
+      if (verification?.hasChanges) {
+        setPriceChanges(verification.changes);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else {
+        setPriceChanges([]);
+        setCheckoutStep(2);
+      }
+    } catch (err) {
+      setIsVerifying(false);
+    }
+  };
 
+  const findNearestStoreCardIndex = (container) => {
+    const containerCenter = container.scrollLeft + container.clientWidth / 2;
+    let closestIdx = safeStoreIndex;
+    let closestDist = Infinity;
+    storeCardRefs.current.forEach((cardEl, idx) => {
+      if (!cardEl || idx >= sellerGroups.length) return;
+      const cardCenter = cardEl.offsetLeft - container.offsetLeft + cardEl.clientWidth / 2;
+      const dist = Math.abs(containerCenter - cardCenter);
+      if (dist < closestDist) {
+        closestDist = dist;
+        closestIdx = idx;
+      }
+    });
+    return closestIdx;
+  };
 
-  const subtotal = cartItems.reduce((acc, item) => acc + (item.price * item.quantity), 0);
+  const handleCarouselScroll = () => {
+    const container = storeCarouselRef.current;
+    if (!container || sellerGroups.length <= 1) return;
+    const closestIdx = findNearestStoreCardIndex(container);
+    if (closestIdx !== activeStoreIndex) {
+      setActiveStoreIndex(closestIdx);
+    }
+  };
+
+  const handleCarouselMouseDown = (e) => {
+    if (sellerGroups.length <= 1) return;
+    if (e.target.closest('button, a, input, select')) return;
+    const container = storeCarouselRef.current;
+    if (!container) return;
+    dragScrollRef.current = {
+      active: true,
+      dragged: false,
+      startX: e.pageX - container.offsetLeft,
+      startScrollLeft: container.scrollLeft,
+    };
+  };
+
+  const handleCarouselMouseMove = (e) => {
+    if (!dragScrollRef.current.active) return;
+    const container = storeCarouselRef.current;
+    if (!container) return;
+    const x = e.pageX - container.offsetLeft;
+    const dx = x - dragScrollRef.current.startX;
+    if (!dragScrollRef.current.dragged && Math.abs(dx) > 6) {
+      dragScrollRef.current.dragged = true;
+      container.style.scrollSnapType = 'none';
+      container.style.scrollBehavior = 'auto';
+    }
+    if (dragScrollRef.current.dragged) {
+      e.preventDefault();
+      container.scrollLeft = dragScrollRef.current.startScrollLeft - dx;
+    }
+  };
+
+  const handleCarouselMouseEnd = () => {
+    if (!dragScrollRef.current.active) return;
+    const wasDragged = dragScrollRef.current.dragged;
+    dragScrollRef.current.active = false;
+    dragScrollRef.current.dragged = false;
+    const container = storeCarouselRef.current;
+    if (container && wasDragged) {
+      container.style.scrollSnapType = '';
+      container.style.scrollBehavior = '';
+      scrollToStoreCard(findNearestStoreCardIndex(container));
+    }
+  };
+
+  const subtotal = scopedCartItems.reduce((acc, item) => acc + (item.price * item.quantity), 0);
   
   const parseReward = (r) => { try { return JSON.parse(r); } catch { return r; } };
   const applyDiscount = (val, amt) => {
@@ -542,7 +918,7 @@ const Cart = () => {
   if (gamificationReward) {
       const rew = parseReward(gamificationReward);
       if (rew && typeof rew === 'object' && rew.seller) {
-          const sSub = cartItems.filter(i => i.seller === rew.seller).reduce((acc, item) => acc + (item.price * item.quantity), 0);
+          const sSub = scopedCartItems.filter(i => i.seller === rew.seller).reduce((acc, item) => acc + (item.price * item.quantity), 0);
           gamificationDiscountAmount = applyDiscount(rew.value || rew.discount, sSub);
       } else {
           gamificationDiscountAmount = applyDiscount(gamificationReward, subtotal);
@@ -550,16 +926,25 @@ const Cart = () => {
   }
 
   let baseDirectShipping = 0;
-  if (cartItems.length > 0) {
-    baseDirectShipping = cartItems.reduce((acc, i) => acc + ((i.directShippingRate || 0) * i.quantity), 0);
+  if (scopedCartItems.length > 0) {
+    baseDirectShipping = scopedCartItems.reduce((acc, i) => acc + ((i.directShippingRate || 0) * i.quantity), 0);
   }
   
-  // Calculate Promo Discount (supports product-scoped AI negotiation promos and store-wide promos)
+  // Calculate Promo Discount (supports campaign cards, product-scoped promos, fixed/percentage & FREE_DELIVERY)
+  const isFreeDeliveryPromo = Boolean(
+    appliedPromo && (appliedPromo.benefitType === 'FREE_DELIVERY' || appliedPromo.discountType === 'FREE_DELIVERY')
+  );
   let calculatedPromoDiscount = 0;
-  if (appliedPromo) {
+  if (appliedPromo && !isFreeDeliveryPromo) {
      let promoSubtotal = subtotal;
-     if (appliedPromo.productId) {
-        const matchingItems = cartItems.filter(i => String(i.productId) === String(appliedPromo.productId) || String(i.id) === String(appliedPromo.productId));
+     if (Array.isArray(appliedPromo.selectedProductIds) && appliedPromo.selectedProductIds.length > 0) {
+        const selectedSet = new Set(appliedPromo.selectedProductIds.map(String));
+        const matchingItems = scopedCartItems.filter(i => selectedSet.has(String(i.productId || i.id)));
+        if (matchingItems.length > 0) {
+           promoSubtotal = matchingItems.reduce((acc, item) => acc + (item.price * item.quantity), 0);
+        }
+     } else if (appliedPromo.productId) {
+        const matchingItems = scopedCartItems.filter(i => String(i.productId) === String(appliedPromo.productId) || String(i.id) === String(appliedPromo.productId));
         if (matchingItems.length > 0) {
            promoSubtotal = matchingItems.reduce((acc, item) => acc + (item.price * item.quantity), 0);
         }
@@ -574,7 +959,7 @@ const Cart = () => {
   // Calculate Ad Discount
   let calculatedAdDiscount = 0;
   if (adSessions && adSessions.length > 0) {
-      cartItems.forEach(item => {
+      scopedCartItems.forEach(item => {
           const session = adSessions.find(s => s.productId === item.id || s.productId === item.productId);
           if (session && session.currentDiscountPct > 0) {
               const itemTotal = item.price * item.quantity;
@@ -583,7 +968,8 @@ const Cart = () => {
       });
   }
 
-  const shipping = selectedShipping === 'hub' ? 25.00 : baseDirectShipping;
+  const rawShippingCost = selectedShipping === 'hub' ? 25.00 : baseDirectShipping;
+  const shipping = isFreeDeliveryPromo ? 0 : rawShippingCost;
   const itemsTotalAfterDiscounts = Math.max(0, subtotal - gamificationDiscountAmount - calculatedPromoDiscount - calculatedAdDiscount);
   const total = itemsTotalAfterDiscounts + shipping;
 
@@ -637,59 +1023,45 @@ const Cart = () => {
 
   const StepIndicator = () => (
     <motion.div 
-      initial={{ opacity: 0, y: -20 }}
+      initial={false}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.6, ease: "easeOut" }}
-      className="flex items-center justify-between mb-12 max-w-3xl mx-auto relative"
+      transition={{ duration: 0.25, ease: "easeOut" }}
+      className="flex items-center justify-between mb-10 max-w-3xl mx-auto relative pt-0 mt-0"
     >
        <div className="absolute top-1/2 left-0 w-full h-1 bg-[var(--bg-tertiary)] -translate-y-1/2 z-0 rounded"></div>
        <motion.div 
-         initial={{ width: 0 }}
+         initial={false}
          animate={{ width: `${(checkoutStep - 1) * 33.33}%` }}
-         transition={{ duration: 0.8, ease: "easeInOut", delay: 0.2 }}
+         transition={{ duration: 0.4, ease: "easeInOut" }}
          className="absolute top-1/2 left-0 h-1 bg-[var(--accent-gray)] -translate-y-1/2 z-0 rounded" 
        />
        
-       {[ {num:1, label:'Cart'}, {num:2, label:'Shipping'}, {num:3, label:'Payment'}, {num:4, label:'Done'} ].map((step, idx) => (
+       {[ {num:1, label:'Cart'}, {num:2, label:'Shipping'}, {num:3, label:'Payment'}, {num:4, label:'Done'} ].map((step) => (
          <div key={step.num} className="relative z-10 flex flex-col items-center">
             <motion.div 
-              initial={{ scale: 0 }}
+              initial={false}
               animate={{ scale: 1 }}
-              transition={{ duration: 0.4, delay: 0.3 + idx * 0.1, type: "spring" }}
+              transition={{ duration: 0.2 }}
               className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-lg border-2 transition-colors duration-300 ${checkoutStep >= step.num ? 'bg-[var(--accent-gray)] border-[var(--accent-gray)] text-[var(--bg-primary)] shadow-[0_0_15px_var(--accent-gray-dim)]' : 'bg-[var(--bg-secondary)] border-[var(--border-color)] text-[var(--text-muted)]'}`}
             >
                {checkoutStep > step.num ? (
-                 <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.2 }}>
-                   <CheckCircle2 size={20} />
-                 </motion.div>
+                 <CheckCircle2 size={20} />
                ) : step.num}
             </motion.div>
-            <motion.span 
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.4, delay: 0.5 + idx * 0.1 }}
+            <span 
               className={`absolute top-12 text-xs font-bold uppercase tracking-wider whitespace-nowrap ${checkoutStep >= step.num ? 'text-black dark:text-white' : 'text-[var(--text-muted)]'}`}
             >
               {step.label}
-            </motion.span>
+            </span>
          </div>
        ))}
     </motion.div>
   );
 
   return (
-    <div className="min-h-screen text-[var(--text-main)] pt-24 pb-12 px-6">
-      
-      {/* Checkout Session Timer */}
-      {checkoutStep > 1 && checkoutStep < 4 && (
-        <div className="fixed top-16 left-0 w-full bg-[var(--accent-gray)] text-[var(--bg-primary)] z-30 flex items-center justify-center py-3 shadow-[0_0_20px_var(--accent-gray-dim)] font-bold">
-           <span className="flex items-center gap-2 text-sm tracking-wider uppercase">
-              <Zap size={18}/> Inventory Reserved for {formatTime(timeLeft)}
-           </span>
-        </div>
-      )}
+    <div className="min-h-[calc(100dvh-64px)] text-[var(--text-main)] pt-4 sm:pt-5 pb-6 sm:pb-10 px-4 sm:px-6">
 
-      <div className="max-w-6xl mx-auto mt-8">
+      <div className="max-w-6xl mx-auto mt-0 pt-0">
         <StepIndicator />
 
         {/* Offline Saved Cart Banner */}
@@ -756,132 +1128,347 @@ const Cart = () => {
              />
           </div>
         ) : checkoutStep === 1 && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mt-8 sm:mt-16">
-            <div className="lg:col-span-2 space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 mt-4 sm:mt-8">
+            <div className="lg:col-span-2 space-y-4 min-w-0">
               {cartItems.length === 0 ? (
                 <div className="neu-card p-12 text-center">
                   <h3 className="text-2xl font-bold mb-4">Your Cart is Empty</h3>
                   <p className="text-[var(--text-muted)] mb-8">You haven't added any products to your cart yet.</p>
                 </div>
-              ) : Object.entries(cartItems.reduce((acc, item) => {
-                if (!acc[item.seller]) acc[item.seller] = [];
-                acc[item.seller].push(item);
-                return acc;
-              }, {})).map(([sellerName, items]) => (
-                <div key={sellerName} className="mb-8 neu-card p-4">
-                  <h4 className="text-lg font-bold mb-4 text-[var(--accent-gray)] border-b border-[var(--border-color)] pb-2 flex items-center justify-between">
-                     <span>Seller: {sellerName}</span>
-                     <div className="flex items-center gap-4">
-                       <span className="text-sm font-bold text-[var(--text-main)] bg-[var(--bg-tertiary)] px-3 py-1 rounded">
-                          Subtotal: ₦{items.reduce((sum, i) => sum + (i.price * i.quantity), 0).toFixed(2)}
-                       </span>
-                       <button onClick={() => handleDirectCheckout(sellerName)} className="neu-button-primary px-5 py-2 min-h-[44px] rounded font-bold text-sm flex items-center gap-2">
-                          Pay Direct <ArrowRight size={14} />
-                       </button>
-                     </div>
-                  </h4>
-                  <div className="space-y-4 overflow-hidden">
-                    <AnimatePresence>
-                    {items.map(item => (
-                      <motion.div 
-                        key={item.id} 
-                        layout
-                        initial={{ opacity: 0, scale: 0.95 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, x: -100 }}
-                        drag="x"
-                        dragConstraints={{ left: 0, right: 0 }}
-                        dragElastic={{ left: 0.2, right: 0 }}
-                        onDragEnd={(e, { offset }) => {
-                          if (offset.x < -100) removeFromCart(item.productId);
-                        }}
-                        className="premium-glass p-4 flex flex-col md:flex-row gap-6 items-center sm:items-stretch rounded-xl border border-[var(--border-color)] hover:border-[var(--accent-gray)] transition-colors group cursor-grab active:cursor-grabbing"
-                      >
-                        <WImageLoader src={item.image} alt={item.title} className="w-24 h-24 rounded-lg bg-white filter group-hover:brightness-110 transition-all pointer-events-none" objectFit="object-contain" />
-                        <div className="flex-1 flex flex-col justify-between w-full pointer-events-auto">
-                          <div>
-                            <div className="flex justify-between items-start">
-                              <h3 className="font-bold text-lg line-clamp-1">{item.title}</h3>
-                              <div className="flex gap-2">
-                                <button 
-                                  onClick={async () => {
-                                    try { await addToWishlist(item.productId); } catch(err) { toast.error('Failed to add to wishlist'); }
-                                    try { await removeFromCart(item.productId); } catch(err) { toast.error('Failed to remove from cart'); }
-                                  }} 
-                                  className="text-[var(--accent-gray)] hover:text-white transition-colors p-1"
-                                  title="Save for Later"
-                                >
-                                  <Bookmark size={18} />
-                                </button>
-                                <button onClick={() => removeFromCart(item.productId)} className="text-[var(--text-muted)] hover:text-red-400 transition-colors p-1"><Trash2 size={18} /></button>
+              ) : (
+                <>
+                  {/* Featured Store Product Banner (Image 3 Style) */}
+                  {activeStoreGroup && (
+                    <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#111317] via-[#17191e] to-[#2b1f14] text-white p-5 sm:p-6 shadow-xl border border-white/10 flex items-center justify-between gap-4">
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <div className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+                          ₦{Number(activeStoreGroup.items?.[0]?.price || activeStoreGroup.subtotal || 0).toLocaleString()}
+                        </div>
+                        <div className="text-sm font-bold text-white/95 truncate">
+                          {activeStoreGroup.items?.[0]?.title || activeStoreGroup.sellerName}
+                        </div>
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-400">
+                          <Store size={13} className="shrink-0" />
+                          <span className="truncate">{activeStoreGroup.sellerName}</span>
+                        </div>
+                        <div className="pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveStoreIndex(safeStoreIndex);
+                              handleDirectCheckout(activeStoreGroup.sellerName);
+                            }}
+                            className="inline-flex items-center gap-1.5 bg-[#ff5722] hover:bg-[#f4511e] text-white px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-lg shadow-[#ff5722]/25 transition-all active:scale-95"
+                          >
+                            Preview &amp; Order <ArrowRight size={14} />
+                          </button>
+                        </div>
+                      </div>
+                      {activeStoreGroup.items?.[0]?.image && (
+                        <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl overflow-hidden border border-white/15 bg-black/30 shrink-0 shadow-md">
+                          <WImageLoader
+                            src={activeStoreGroup.items[0].image}
+                            alt={activeStoreGroup.items[0].title}
+                            className="w-full h-full object-cover"
+                            objectFit="object-cover"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Horizontal Swipable Store Cards Carousel (Full Width on Mobile, Hugs Content Height) */}
+                  <div
+                    ref={storeCarouselRef}
+                    onScroll={handleCarouselScroll}
+                    onMouseDown={handleCarouselMouseDown}
+                    onMouseMove={handleCarouselMouseMove}
+                    onMouseUp={handleCarouselMouseEnd}
+                    onMouseLeave={handleCarouselMouseEnd}
+                    className={`flex items-start gap-4 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+                      sellerGroups.length > 1 ? 'cursor-grab active:cursor-grabbing' : ''
+                    }`}
+                  >
+                    {sellerGroups.map((grp, idx) => {
+                      const isActiveCard = idx === safeStoreIndex;
+                      return (
+                        <div
+                          key={grp.sellerName}
+                          ref={(el) => { storeCardRefs.current[idx] = el; }}
+                          onClick={() => {
+                            if (!isActiveCard) {
+                              scrollToStoreCard(idx);
+                            }
+                          }}
+                          className={`group/store self-start w-full shrink-0 snap-center rounded-3xl bg-[var(--bg-secondary)] p-4 sm:p-5 border transition-all duration-300 ${
+                            isActiveCard
+                              ? 'border-emerald-500/40 shadow-xl'
+                              : 'border-[var(--border-color)] opacity-85 hover:opacity-100'
+                          } ${grp.items.length > 1 ? 'hover:shadow-2xl hover:border-emerald-500/60' : ''}`}
+                        >
+                          <div className="mb-4 text-[var(--accent-gray)] border-b border-[var(--border-color)] pb-3 flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span className="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[var(--bg-tertiary)] text-[var(--text-main)] border border-[var(--border-color)]">
+                                Store {idx + 1} of {sellerGroups.length}
+                              </span>
+                              <div className="min-w-0">
+                                <h4 className="text-base sm:text-lg font-bold truncate">Seller: {grp.sellerName}</h4>
+                                <div className="flex items-center gap-2">
+                                  <p className="text-xs text-[var(--text-muted)]">{grp.itemCount} item{grp.itemCount !== 1 ? 's' : ''} in this store</p>
+                                  {grp.items.length > 1 && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 group-hover/store:bg-emerald-500 group-hover/store:text-white transition-colors duration-300">
+                                      +{grp.items.length - 1} more • Hover bundle
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                             </div>
-                            <p className="text-sm text-[var(--text-muted)]">Verified Seller: <span className="text-[var(--accent-gray)]">{item.seller}</span></p>
+                            <div className="flex items-center gap-3 flex-wrap">
+                              <span className="text-sm font-bold text-[var(--text-main)] bg-[var(--bg-tertiary)] px-3 py-1.5 rounded-lg border border-[var(--border-color)]">
+                                Subtotal: ₦{grp.subtotal.toFixed(2)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setActiveStoreIndex(idx);
+                                  handleDirectCheckout(grp.sellerName);
+                                }}
+                                className="neu-button-primary px-4 py-2 min-h-[42px] rounded-xl font-bold text-sm flex items-center gap-2"
+                              >
+                                Pay Direct <ArrowRight size={14} />
+                              </button>
+                            </div>
                           </div>
-                          <div className="flex justify-between items-end mt-4">
-                            <div className="flex items-center gap-3 bg-[var(--bg-tertiary)] rounded-lg p-1 border border-[var(--border-color)]">
-                              <button onClick={() => updateQuantity(item.productId, item.quantity - 1, item.variants)} disabled={item.quantity <= 1} className="w-12 h-12 rounded text-[var(--text-main)] hover:bg-[var(--bg-secondary)] disabled:opacity-50 flex items-center justify-center">-</button>
-                              <span className="w-6 text-center font-bold text-[var(--text-main)]">{item.quantity}</span>
-                              <button onClick={() => updateQuantity(item.productId, item.quantity + 1, item.variants)} disabled={item.quantity >= (item.stock || 999)} className="w-12 h-12 rounded text-[var(--text-main)] hover:bg-[var(--bg-secondary)] disabled:opacity-50 flex items-center justify-center">+</button>
-                            </div>
-                            <div className="text-right">
-                              {appliedPromo && (appliedPromo.productId === item.productId || appliedPromo.productId === item.id) && (
-                                <div className="flex justify-end items-center gap-1.5 mb-1">
-                                  <span className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 px-2.5 py-0.5 rounded-full text-[10px] font-bold border border-emerald-500/25 flex items-center gap-1">
-                                    🏷️ AI Deal ({appliedPromo.code}): -{appliedPromo.discountType === 'PERCENTAGE' ? `${appliedPromo.discountValue}%` : `₦${appliedPromo.discountValue}`}
-                                  </span>
+
+                          {/* Image-3 Style Global Deal Card with Same-Seller Hover Bundle Switcher */}
+                          {(() => {
+                            const activeIdx = Math.min(bundleItemIdxBySeller[grp.sellerName] || 0, grp.items.length - 1);
+                            const item = grp.items[activeIdx] || grp.items[0];
+                            if (!item) return null;
+                            const hasMultiple = grp.items.length > 1;
+                            const cycleNext = () => {
+                              if (!hasMultiple) return;
+                              setBundleItemIdxBySeller((prev) => ({
+                                ...prev,
+                                [grp.sellerName]: ((prev[grp.sellerName] || 0) + 1) % grp.items.length,
+                              }));
+                            };
+
+                            return (
+                              <div
+                                onMouseEnter={cycleNext}
+                                className="group/deal relative w-full h-64 sm:h-72 rounded-2xl overflow-hidden bg-slate-900 border border-[var(--border-color)] shadow-md hover:shadow-xl transition-all duration-300"
+                              >
+                                <WImageLoader
+                                  src={item.image}
+                                  alt={item.title}
+                                  className="w-full h-full object-cover group-hover/deal:scale-105 transition-transform duration-500 pointer-events-none"
+                                  objectFit="object-cover"
+                                />
+                                <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-black/20 pointer-events-none" />
+
+                                {/* Top-Left Image-3 Style Bundle Dots */}
+                                <div className="absolute top-3 left-3 flex items-center gap-2 z-10">
+                                  {hasMultiple ? (
+                                    <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-black/55 backdrop-blur-md border border-white/15">
+                                      {grp.items.map((bItem, bIdx) => (
+                                        <button
+                                          key={bItem.id}
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setBundleItemIdxBySeller((prev) => ({ ...prev, [grp.sellerName]: bIdx }));
+                                          }}
+                                          aria-label={`View item ${bIdx + 1}`}
+                                          className={`h-1.5 rounded-full transition-all ${
+                                            bIdx === activeIdx ? 'w-4 bg-white' : 'w-1.5 bg-white/45 hover:bg-white/80'
+                                          }`}
+                                        />
+                                      ))}
+                                    </div>
+                                  ) : (
+                                    <span className="px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md text-white text-[10px] font-bold border border-white/15 flex items-center gap-1.5">
+                                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                                      {item.seller}
+                                    </span>
+                                  )}
+                                  {item.discount > 0 && (
+                                    <span className="bg-emerald-500 text-white px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider">
+                                      -{item.discount}% OFF
+                                    </span>
+                                  )}
                                 </div>
-                              )}
-                              {item.discount > 0 && (
-                                <div className="flex justify-end items-center gap-2 mb-1">
-                                  <span className="bg-[#00b873]/10 text-[#00b873] px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border border-[#00b873]/20">-{item.discount}% OFF</span>
-                                  <span className="text-[var(--text-muted)] text-sm line-through">₦{(item.originalPrice * item.quantity).toFixed(2)}</span>
+
+                                {/* Top-Right Bookmark & Remove */}
+                                <div className="absolute top-3 right-3 flex items-center gap-1.5 z-10">
+                                  <button
+                                    type="button"
+                                    onClick={async (e) => {
+                                      e.stopPropagation();
+                                      try { await addToWishlist(item.productId); } catch(err) { toast.error('Failed to add to wishlist'); }
+                                      try { await removeFromCart(item.productId); } catch(err) { toast.error('Failed to remove from cart'); }
+                                    }}
+                                    className="w-8 h-8 rounded-full bg-black/55 backdrop-blur-md text-white hover:bg-emerald-500 transition-colors flex items-center justify-center border border-white/15"
+                                    title="Save for Later"
+                                  >
+                                    <Bookmark size={14} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      removeFromCart(item.productId);
+                                    }}
+                                    className="w-8 h-8 rounded-full bg-black/55 backdrop-blur-md text-white hover:bg-red-500 transition-colors flex items-center justify-center border border-white/15"
+                                    title="Remove item"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
                                 </div>
-                              )}
-                              <div className="text-2xl font-extrabold text-[var(--text-main)]"> ₦{(item.price * item.quantity).toFixed(2)}</div>
+
+                                {/* Bottom Image-3 Style Overlay: Title, Price & Quantity */}
+                                <div className="absolute bottom-0 inset-x-0 p-3.5 sm:p-4 flex items-end justify-between gap-3 z-10">
+                                  <div className="min-w-0 flex-1">
+                                    <h3 className="font-black text-sm sm:text-base text-white uppercase tracking-tight line-clamp-1">
+                                      {item.title}
+                                    </h3>
+                                    <div className="flex items-center gap-2 mt-0.5">
+                                      <span className="text-base sm:text-lg font-extrabold text-white">
+                                        ₦{(item.price * item.quantity).toLocaleString()}
+                                      </span>
+                                      {item.discount > 0 && (
+                                        <span className="text-xs text-white/60 line-through">
+                                          ₦{(item.originalPrice * item.quantity).toLocaleString()}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {/* Compact Frosted Quantity Stepper */}
+                                  <div className="flex items-center gap-1 bg-black/60 backdrop-blur-md rounded-xl p-1 border border-white/15 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        updateQuantity(item.productId, item.quantity - 1, item.variants);
+                                      }}
+                                      disabled={item.quantity <= 1}
+                                      className="w-7 h-7 rounded-lg text-white hover:bg-white/20 disabled:opacity-40 flex items-center justify-center font-bold text-sm"
+                                    >
+                                      -
+                                    </button>
+                                    <span className="w-5 text-center text-xs font-extrabold text-white">{item.quantity}</span>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        updateQuantity(item.productId, item.quantity + 1, item.variants);
+                                      }}
+                                      disabled={item.quantity >= (item.stock || 999)}
+                                      className="w-7 h-7 rounded-lg text-white hover:bg-white/20 disabled:opacity-40 flex items-center justify-center font-bold text-sm"
+                                    >
+                                      +
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })()}
+
+                          {/* Per-Store Subtotal Summary (Button Removed) */}
+                          <div className="mt-5 pt-4 border-t border-[var(--border-color)] flex items-center justify-between gap-3">
+                            <div className="text-xs text-[var(--text-muted)] space-y-0.5">
+                              <div>Store Subtotal: <span className="font-bold text-[var(--text-main)]">₦{grp.subtotal.toFixed(2)}</span></div>
+                              <div>Direct Delivery est.: <span className="font-semibold text-[var(--text-main)]">₦{grp.directShipping.toFixed(2)}</span></div>
                             </div>
+                            <span className="text-xs font-extrabold text-[var(--text-main)] bg-[var(--bg-tertiary)] px-3 py-1.5 rounded-lg border border-[var(--border-color)]">
+                              Total: ₦{(grp.subtotal + grp.directShipping).toFixed(2)}
+                            </span>
                           </div>
                         </div>
-                      </motion.div>
-                    ))}
-                    </AnimatePresence>
+                      );
+                    })}
                   </div>
-                </div>
-              ))}
+
+                  {/* Pagination Dots & Swipe Hint */}
+                  {sellerGroups.length > 1 && (
+                    <div className="flex flex-col items-center gap-2 pt-1">
+                      <div className="flex items-center gap-2">
+                        {sellerGroups.map((grp, idx) => (
+                          <button
+                            key={grp.sellerName}
+                            type="button"
+                            onClick={() => scrollToStoreCard(idx)}
+                            aria-label={`View store ${grp.sellerName}`}
+                            className={`h-2.5 rounded-full transition-all duration-300 ${
+                              idx === safeStoreIndex
+                                ? 'w-7 bg-[var(--accent-gray)]'
+                                : 'w-2.5 bg-[var(--text-muted)]/35 hover:bg-[var(--text-muted)]/60'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                      <span className="text-[11px] text-[var(--text-muted)] font-medium">
+                        ← Swipe card horizontally to switch store →
+                      </span>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
 
             <div className="lg:col-span-1">
               <div className="premium-glass p-6 sticky top-32 rounded-xl border border-[var(--border-color)]">
-                <h3 className="text-xl font-bold mb-6 border-b border-[var(--border-color)] pb-4 flex items-center justify-between">
-                  Order Summary
-                </h3>
+                <div className="border-b border-[var(--border-color)] pb-4 mb-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xl font-bold">Order Summary</h3>
+                    {sellerGroups.length > 0 && (
+                      <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] text-[var(--accent-gray)] truncate max-w-[160px]">
+                        {activeStoreGroup?.sellerName}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
                 <div className="space-y-4 mb-6 text-[var(--text-muted)] text-sm">
                   <div className="flex justify-between"><span>Subtotal</span><span className="text-[var(--text-main)] font-bold"> ₦{subtotal.toFixed(2)}</span></div>
                   {gamificationDiscountAmount > 0 && (
                      <div className="flex justify-between text-gray-500"><span>Reward Applied</span><span className="font-bold">-₦{gamificationDiscountAmount.toFixed(2)}</span></div>
                   )}
                   {calculatedAdDiscount > 0 && (
-                     <div className="flex justify-between text-blue-500"><span>Ad Boost Discount</span><span className="font-bold">-₦{calculatedAdDiscount.toFixed(2)}</span></div>
+                     <div className="flex justify-between text-lime-500"><span>Ad Boost Discount</span><span className="font-bold">-₦{calculatedAdDiscount.toFixed(2)}</span></div>
                   )}
                   {calculatedPromoDiscount > 0 && (
-                     <div className="flex justify-between text-emerald-500 font-semibold">
+                     <div className="flex justify-between text-lime-500 font-semibold">
                        <span>🏷️ Promo ({appliedPromo?.code})</span>
                        <span className="font-bold">-₦{calculatedPromoDiscount.toFixed(2)}</span>
                      </div>
                   )}
-                  <div className="flex justify-between"><span>Estimated Shipping</span><span className="text-[var(--text-main)] font-bold">Calculated next step</span></div>
+                  {isFreeDeliveryPromo && (
+                     <div className="flex justify-between text-emerald-500 font-semibold">
+                       <span>🚚 Free Delivery ({appliedPromo?.code})</span>
+                       <span className="font-bold">₦0.00</span>
+                     </div>
+                  )}
+                  <div className="flex justify-between">
+                    <span>Estimated Shipping</span>
+                    <span className="text-[var(--text-main)] font-bold">
+                      {isFreeDeliveryPromo ? 'FREE 🚚' : 'Calculated next step'}
+                    </span>
+                  </div>
                 </div>
                 
                 <div className="flex gap-2 mb-2">
                    {appliedPromo ? (
-                       <div className="flex-1 bg-emerald-500/10 border border-emerald-500/30 px-4 py-3 rounded-lg flex justify-between items-center text-[var(--text-main)]">
+                       <div className="flex-1 bg-lime-500/10 border border-lime-500/30 px-4 py-3 rounded-lg flex justify-between items-center text-[var(--text-main)]">
                            <div>
                                <div className="flex items-center gap-2">
-                                 <span className="font-bold text-emerald-500">{appliedPromo.code}</span>
-                                 <span className="text-[10px] uppercase font-bold bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 rounded-full">Applied</span>
+                                 <span className="font-bold text-lime-500">{appliedPromo.code}</span>
+                                 <span className="text-[10px] uppercase font-bold bg-lime-500/20 text-lime-700 dark:text-lime-400 px-2 py-0.5 rounded-full">Applied</span>
                                </div>
                                {appliedPromo.productId && (
-                                 <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5 font-medium">Exclusive AI Negotiated Discount on this item</p>
+                                 <p className="text-[11px] text-lime-700 dark:text-lime-400 mt-0.5 font-medium">Exclusive AI Negotiated Discount on this item</p>
                                )}
                            </div>
                            <button onClick={() => { setAppliedPromo(null); setPromoCodeInput(''); }} className="text-[var(--text-muted)] hover:text-red-400 transition-colors">
@@ -910,13 +1497,15 @@ const Cart = () => {
                   <div className="mb-6">
                     <p className="text-xs text-[var(--text-muted)] mb-2">Available Promos for your cart:</p>
                     <div className="flex flex-wrap gap-2">
-                      {availablePromos.map(promo => (
+                      {availablePromos
+                        .filter(promo => !promo.sellerId || !activeStoreGroup?.items?.some(i => i.sellerId) || activeStoreGroup.items.some(i => String(i.sellerId) === String(promo.sellerId)))
+                        .map(promo => (
                         <button
                           key={promo.id}
                           onClick={() => setPromoCodeInput(promo.code)}
                           className="text-xs bg-[var(--bg-secondary)] border border-[var(--accent-gray)] text-[var(--accent-gray)] px-2 py-1 rounded hover:bg-[var(--accent-gray)] hover:text-[var(--bg-primary)] transition-colors"
                         >
-                          {promo.code} ({promo.discountType === 'PERCENTAGE' ? `${promo.discountValue}% OFF` : `₦${promo.discountValue} OFF`})
+                          {promo.code} ({promo.discountType === 'FREE_DELIVERY' ? 'FREE DELIVERY 🚚' : promo.discountType === 'PERCENTAGE' ? `${promo.discountValue}% OFF` : `₦${promo.discountValue} OFF`})
                         </button>
                       ))}
                     </div>
@@ -930,28 +1519,9 @@ const Cart = () => {
                 
                 <div className="md:static sticky bottom-0 left-0 right-0 p-4 md:p-0 bg-[var(--bg-primary)] md:bg-transparent z-40 border-t md:border-none border-[var(--border-color)]">
                   <button 
-                    onClick={async () => {
-                      if (!isOnline) {
-                        toast.error('You are offline. Connect to the internet to verify inventory and proceed with checkout.');
-                        return;
-                      }
-                      setIsVerifying(true);
-                      try {
-                        const verification = await verifyCartPrices();
-                        setIsVerifying(false);
-                        if (verification.hasChanges) {
-                          setPriceChanges(verification.changes);
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                        } else {
-                          setPriceChanges([]);
-                          setCheckoutStep(2);
-                        }
-                      } catch (err) {
-                        setIsVerifying(false);
-                      }
-                    }}
-                    disabled={isVerifying || !isOnline}
-                    className="bg-[var(--accent-gray)] text-[var(--bg-primary)] w-full py-4 text-lg font-bold flex items-center justify-center gap-2 md:mb-4 rounded-lg shadow-[0_0_15px_var(--accent-gray-dim)] hover:opacity-90 hover:scale-105 transition-all duration-300 disabled:opacity-50"
+                    onClick={() => handleContinueToShipping(null)}
+                    disabled={isVerifying || !isOnline || scopedCartItems.length === 0}
+                    className="bg-[var(--accent-gray)] text-[var(--bg-primary)] w-full py-4 px-4 text-base sm:text-lg font-bold flex items-center justify-center gap-2 md:mb-4 rounded-lg shadow-[0_0_15px_var(--accent-gray-dim)] hover:opacity-90 hover:scale-[1.02] transition-all duration-300 disabled:opacity-50"
                   >
                     {!isOnline ? (
                       <>
@@ -959,14 +1529,19 @@ const Cart = () => {
                       </>
                     ) : (
                       <>
-                        {isVerifying ? 'Verifying Prices...' : 'Continue to Shipping'} <ArrowRight size={20} />
+                        <span className="truncate">
+                          {isVerifying
+                            ? 'Verifying Prices...'
+                            : activeStoreGroup
+                              ? `Checkout ${activeStoreGroup.sellerName}`
+                              : 'Continue to Shipping'}
+                        </span>
+                        <ArrowRight size={20} className="shrink-0" />
                       </>
                     )}
                   </button>
                 </div>
 
-
-                
                 <div className="flex items-center justify-center gap-2 text-xs text-[var(--text-muted)] mt-6 p-3 bg-[var(--bg-tertiary)] rounded border border-[var(--border-color)]">
                   <ShieldCheck size={16} className="text-[var(--accent-gray)]" /> Fully protected by Escrow
                 </div>
@@ -977,42 +1552,28 @@ const Cart = () => {
 
         {/* STEP 2: SHIPPING */}
         {checkoutStep === 2 && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mt-8 sm:mt-16">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 mt-4 sm:mt-8">
              <div className="lg:col-span-2 space-y-6">
                 <h2 className="text-2xl font-bold border-b border-[var(--border-color)] pb-4">Shipping Method</h2>
                 
-                <div 
-                  onClick={() => setSelectedShipping('hub')}
-                  className={`premium-glass p-6 rounded-xl border-2 cursor-pointer transition-all hover-3d ${selectedShipping === 'hub' ? 'border-[var(--accent-gray)] bg-[var(--accent-gray-dim)] shadow-[0_0_15px_var(--accent-gray-dim)]' : 'border-[var(--border-color)]'}`}
-                >
-                   <div className="flex justify-between items-start mb-2">
-                     <div className="flex items-center gap-3">
-                        <MapPin size={24} className={selectedShipping === 'hub' ? 'text-[var(--accent-gray)]' : 'text-[var(--text-muted)]'} />
-                        <h3 className="font-bold text-xl">GlobalX Hub Consolidation</h3>
-                     </div>
-                     <span className="font-bold text-lg">₦25.00</span>
-                   </div>
-                   <p className="text-[var(--text-muted)] text-sm ml-9">Items are shipped to our Dubai hub, verified by our team, and consolidated into one premium package. Takes 5-7 days.</p>
-                </div>
-
                 <div 
                   onClick={() => setSelectedShipping('direct')}
                   className={`premium-glass p-6 rounded-xl border-2 cursor-pointer transition-all hover-3d ${selectedShipping === 'direct' ? 'border-[var(--accent-gray)] bg-[var(--accent-gray-dim)] shadow-[0_0_15px_var(--accent-gray-dim)]' : 'border-[var(--border-color)]'}`}
                 >
                    <div className="flex justify-between items-start mb-2">
                      <div className="flex items-center gap-3">
-                        <Zap size={24} className={selectedShipping === 'direct' ? 'text-[var(--accent-gray)]' : 'text-[var(--text-muted)]'} />
-                        <h3 className="font-bold text-xl">Direct Express</h3>
+                        <Truck size={24} className={selectedShipping === 'direct' ? 'text-[var(--accent-gray)]' : 'text-[var(--text-muted)]'} />
+                        <h3 className="font-bold text-xl">Direct Delivery</h3>
                      </div>
                      <span className="font-bold text-lg">₦{baseDirectShipping.toFixed(2)}</span>
                    </div>
-                   <p className="text-[var(--text-muted)] text-sm ml-9 mb-4">Items are shipped directly from sellers via DHL/FedEx. Takes 2-3 days.</p>
+                   <p className="text-[var(--text-muted)] text-sm ml-9 mb-2">Items are dispatched directly from verified sellers to your specified delivery address.</p>
                    
                    {/* Per-seller breakdown */}
                    {selectedShipping === 'direct' && (
                      <div className="ml-9 p-4 bg-[var(--bg-tertiary)] rounded-lg border border-[var(--border-color)] space-y-2 mt-4">
                        <h4 className="text-xs font-bold uppercase text-[var(--text-muted)] mb-2">Shipping Breakdown by Seller</h4>
-                       {Object.entries(cartItems.reduce((acc, item) => {
+                       {Object.entries(scopedCartItems.reduce((acc, item) => {
                          if (!acc[item.seller]) acc[item.seller] = 0;
                          acc[item.seller] += ((item.directShippingRate || 0) * item.quantity);
                          return acc;
@@ -1024,6 +1585,20 @@ const Cart = () => {
                        ))}
                      </div>
                    )}
+                </div>
+
+                <div 
+                  onClick={() => setSelectedShipping('hub')}
+                  className={`premium-glass p-6 rounded-xl border-2 cursor-pointer transition-all hover-3d ${selectedShipping === 'hub' ? 'border-[var(--accent-gray)] bg-[var(--accent-gray-dim)] shadow-[0_0_15px_var(--accent-gray-dim)]' : 'border-[var(--border-color)]'}`}
+                >
+                   <div className="flex justify-between items-start mb-2">
+                     <div className="flex items-center gap-3">
+                        <MapPin size={24} className={selectedShipping === 'hub' ? 'text-[var(--accent-gray)]' : 'text-[var(--text-muted)]'} />
+                        <h3 className="font-bold text-xl">Store Pickup / Local Hub</h3>
+                     </div>
+                     <span className="font-bold text-lg">₦25.00</span>
+                   </div>
+                   <p className="text-[var(--text-muted)] text-sm ml-9">Pick up your order directly from the seller's physical store or designated local pickup hub.</p>
                 </div>
 
                 {/* Address Picker */}
@@ -1059,19 +1634,26 @@ const Cart = () => {
 
              <div className="lg:col-span-1">
               <div className="premium-glass p-6 sticky top-32 rounded-xl border border-[var(--border-color)]">
-                <h3 className="text-xl font-bold mb-6 border-b border-[var(--border-color)] pb-4">Order Summary</h3>
+                <div className="flex items-center justify-between gap-2 mb-6 border-b border-[var(--border-color)] pb-4">
+                  <h3 className="text-xl font-bold">Order Summary</h3>
+                  {sellerGroups.length > 0 && (
+                    <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] text-[var(--accent-gray)] truncate max-w-[160px]">
+                      {activeStoreGroup?.sellerName}
+                    </span>
+                  )}
+                </div>
                 <div className="space-y-4 mb-6 text-[var(--text-muted)] text-sm">
                   <div className="flex justify-between"><span>Subtotal</span><span className="text-[var(--text-main)] font-bold"> ₦{subtotal.toFixed(2)}</span></div>
                   {gamificationDiscountAmount > 0 && (
                      <div className="flex justify-between text-gray-500"><span>Reward Applied</span><span className="font-bold">-₦{gamificationDiscountAmount.toFixed(2)}</span></div>
                   )}
                   {calculatedAdDiscount > 0 && (
-                     <div className="flex justify-between text-blue-500"><span>Ad Boost Discount</span><span className="font-bold">-₦{calculatedAdDiscount.toFixed(2)}</span></div>
+                     <div className="flex justify-between text-lime-500"><span>Ad Boost Discount</span><span className="font-bold">-₦{calculatedAdDiscount.toFixed(2)}</span></div>
                   )}
                   {calculatedPromoDiscount > 0 && (
                      <div className="flex justify-between text-gray-500"><span>Promo Discount</span><span className="font-bold">-₦{calculatedPromoDiscount.toFixed(2)}</span></div>
                   )}
-                  <div className="flex justify-between"><span>Shipping ({selectedShipping})</span><span className="text-[var(--text-main)] font-bold"> ₦{shipping.toFixed(2)}</span></div>
+                  <div className="flex justify-between"><span>Shipping ({selectedShipping === 'hub' ? 'Store Pickup' : 'Direct Delivery'})</span><span className="text-[var(--text-main)] font-bold"> ₦{shipping.toFixed(2)}</span></div>
                 </div>
                 <div className="flex justify-between items-center text-2xl font-extrabold mb-8 pt-4 border-t border-[var(--border-color)]">
                   <span>Total</span>
@@ -1091,81 +1673,133 @@ const Cart = () => {
 
         {/* STEP 3: PAYMENT */}
         {checkoutStep === 3 && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mt-8 sm:mt-16">
+          <>
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 mt-4 sm:mt-8">
              <div className="lg:col-span-2 space-y-6">
                 <h2 className="text-2xl font-bold border-b border-[var(--border-color)] pb-4">Secure Payment</h2>
 
-                {/* ── Payment Method Cards ── */}
+                {/* ── Payment Method Cards (respects seller's payment preferences — Card/Online removed) ── */}
                 <div className="space-y-4">
                   {[
-                    {
-                      id: 'wallet',
-                      label: 'GlobalX Wallet',
-                      desc: walletBalance !== null
-                        ? `Instant payment from your wallet. Current balance: ₦${Number(walletBalance).toFixed(2)}`
-                        : 'Instant payment from your GlobalX wallet balance.',
-                      icon: <Wallet size={24} />,
-                      badge: walletBalance !== null && walletBalance < total ? '⚠ Insufficient balance' : '🟢 Recommended',
-                      badgeColor: walletBalance !== null && walletBalance < total ? 'text-yellow-400' : 'text-green-400',
-                      priority: walletBalance !== null && walletBalance >= total ? 1 : 0
-                    },
-                    {
-                      id: 'paystack',
-                      label: 'Paystack',
-                      desc: 'Pay securely via Paystack. Funds held in GlobalX Escrow until you confirm delivery.',
-                      icon: <CreditCard size={24} />,
-                      badge: 'Escrow Protected',
-                      badgeColor: 'text-gray-400',
-                      priority: 0
-                    },
-                    {
-                      id: 'monnify',
-                      label: 'Monnify',
-                      desc: 'Pay via bank transfer or card through Monnify. Funds held in escrow.',
-                      icon: <CreditCard size={24} />,
-                      badge: 'Escrow Protected',
-                      badgeColor: 'text-gray-400',
-                      priority: 0
-                    },
-
-
-                    {
+                    ...(sellerPaymentPrefs.directBank !== false || sellerPaymentPrefs.fintechTransfer !== false ? [{
                       id: 'direct_bank',
-                      label: 'Direct Bank Transfer',
-                      desc: "Transfer directly to the seller's bank. No escrow protection — you upload proof after paying.",
-                      icon: <CreditCard size={24} />,
-                      badge: 'No Escrow',
-                      badgeColor: 'text-gray-400',
-                      priority: 0
-                    },
-                  ].sort((a, b) => b.priority - a.priority).map(method => (
+                      label: 'Direct Bank & Fintech Transfer',
+                      desc: "Pay via OPay, Moniepoint, PalmPay, Kuda or any Nigerian Bank (Access, GTBank, UBA, Zenith, First Bank) & upload proof for instant receipt.",
+                      icon: <Building2 size={24} />,
+                      badge: '🟢 Instant Receipt Flow',
+                      badgeColor: 'text-lime-500 font-bold'
+                    }] : []),
+                    ...(sellerPaymentPrefs.cod !== false ? [{
+                      id: 'cod',
+                      label: 'Cash on Delivery (COD)',
+                      desc: 'Pay securely with cash or POS directly upon receiving or picking up your order from the seller.',
+                      icon: <Banknote size={24} />,
+                      badge: '🤝 Pay on Receipt',
+                      badgeColor: 'text-amber-500 font-bold'
+                    }] : []),
+                  ].map((method, idx) => (
+                    <React.Fragment key={method.id}>
                     <div
-                      key={method.id}
                       onClick={() => setSelectedPayment(method.id)}
-                      className={`premium-glass p-5 rounded-xl border-2 cursor-pointer transition-all hover-3d ${
+                      className={`nue-glass-card p-5 rounded-2xl border-2 cursor-pointer transition-all ${
                         selectedPayment === method.id
-                          ? 'border-[var(--accent-gray)] bg-[var(--accent-gray-dim)]'
+                          ? 'border-lime-500 bg-lime-500/5 shadow-md'
                           : 'border-[var(--border-color)]'
                       }`}
                     >
                       <div className="flex items-center gap-4">
                         <div className={`w-5 h-5 rounded-full border-2 flex-shrink-0 flex items-center justify-center ${
-                          selectedPayment === method.id ? 'border-[var(--accent-gray)]' : 'border-[var(--text-muted)]'
+                          selectedPayment === method.id ? 'border-lime-500' : 'border-[var(--text-muted)]'
                         }`}>
-                          {selectedPayment === method.id && <div className="w-2.5 h-2.5 rounded-full bg-[var(--accent-gray)]" />}
+                          {selectedPayment === method.id && <div className="w-2.5 h-2.5 rounded-full bg-lime-500" />}
                         </div>
                         <div className="flex-1">
-                          <div className="flex items-center gap-3">
+                          <div className="flex items-center gap-3 flex-wrap">
                             <h3 className="font-bold text-base">{method.label}</h3>
                             <span className={`text-xs font-semibold ${method.badgeColor}`}>{method.badge}</span>
                           </div>
                           <p className="text-xs text-[var(--text-muted)] mt-1">{method.desc}</p>
                         </div>
-                        <div className={selectedPayment === method.id ? 'text-[var(--accent-gray)]' : 'text-[var(--text-muted)]'}>
+                        <div className={selectedPayment === method.id ? 'text-lime-500' : 'text-[var(--text-muted)]'}>
                           {method.icon}
                         </div>
                       </div>
+
+                      {/* Seller Multi-Bank Account Selector (inside Direct Bank Transfer) */}
+                      {method.id === 'direct_bank' && selectedPayment === 'direct_bank' && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="mt-4 pt-4 border-t border-[var(--border-color)] space-y-4"
+                        >
+                          {sellerBankList.length > 0 && (
+                            <div className="space-y-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] font-extrabold uppercase tracking-wider text-lime-700 dark:text-lime-400">
+                                  Seller Receiving Bank Accounts ({sellerBankList.length} Available)
+                                </span>
+                                <span className="text-[11px] text-[var(--text-muted)]">Click a bank to select</span>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                {sellerBankList.map((bank, bIdx) => {
+                                  const isChosen = bIdx === selectedBankIndex;
+                                  return (
+                                    <button
+                                      key={bank.id || bIdx}
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedBankIndex(bIdx);
+                                        setProofSellerBank(bank);
+                                      }}
+                                      className={`p-3 rounded-xl border text-left flex items-center gap-3 transition-all cursor-pointer ${
+                                        isChosen
+                                          ? 'bg-lime-500/15 border-lime-500 ring-1 ring-lime-500/40'
+                                          : 'bg-[var(--bg-tertiary)] border-[var(--border-color)] hover:border-lime-500/50'
+                                      }`}
+                                    >
+                                      <BankLogoBadge bankName={bank.bankName} size="sm" shape="circle" />
+                                      <div className="min-w-0 flex-1">
+                                        <div className="flex items-center justify-between gap-1">
+                                          <span className="text-xs font-black truncate text-[var(--text-main)]">{bank.bankName}</span>
+                                          {isChosen && <CheckCircle2 size={14} className="text-lime-500 shrink-0" />}
+                                        </div>
+                                        <p className="text-xs font-mono font-bold text-lime-700 dark:text-lime-400 truncate">
+                                          {bank.accountNumber}
+                                        </p>
+                                        <p className="text-[10px] text-[var(--text-muted)] truncate">{bank.accountName}</p>
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
+                    {idx === 0 && (
+                      <div className="py-2">
+                        <CircularBankLogoStrip
+                          darkSurface={true}
+                          selectedBankName={buyerTransferFromBank || sellerBankList[selectedBankIndex]?.bankName || ''}
+                          sellerAccounts={sellerBankList}
+                          title="Supported Nigerian Wallets & Banks (OPay, Moniepoint, PalmPay, Access, GTBank, UBA)"
+                          onSelectBank={(preset, matchedSellerAcct) => {
+                            setSelectedBankIndex((prevIdx) => {
+                              if (matchedSellerAcct) {
+                                const bIdx = sellerBankList.findIndex((b) => b.id === matchedSellerAcct.id);
+                                if (bIdx >= 0) {
+                                  setProofSellerBank(sellerBankList[bIdx]);
+                                  return bIdx;
+                                }
+                              }
+                              return prevIdx;
+                            });
+                            setBuyerTransferFromBank(preset.name);
+                          }}
+                        />
+                      </div>
+                    )}
+                    </React.Fragment>
                   ))}
                 </div>
 
@@ -1178,53 +1812,45 @@ const Cart = () => {
 
              <div className="lg:col-span-1">
               <div className="premium-glass p-6 sticky top-32 rounded-xl border border-[var(--border-color)]">
-                <h3 className="text-xl font-bold mb-6 border-b border-[var(--border-color)] pb-4">Order Summary</h3>
+                <div className="flex items-center justify-between gap-2 mb-6 border-b border-[var(--border-color)] pb-4">
+                  <h3 className="text-xl font-bold">Order Summary</h3>
+                  {sellerGroups.length > 0 && (
+                    <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] text-[var(--accent-gray)] truncate max-w-[160px]">
+                      {activeStoreGroup?.sellerName}
+                    </span>
+                  )}
+                </div>
 
                 {checkoutError && (
                   <div className="mb-6 p-4 premium-glass rounded-xl border border-red-500/50 bg-red-900/20">
                     <div className="flex gap-4">
-                      <div className="w-10 h-10 rounded-full bg-[var(--accent-gray)] flex items-center justify-center text-[var(--bg-primary)] shrink-0">
+                      <div className="w-10 h-10 rounded-full bg-red-500/20 text-red-400 flex items-center justify-center shrink-0">
                         <Zap size={20} />
                       </div>
-                      <div>
-                        <h4 className="font-bold text-red-400 mb-1">Transaction Declined</h4>
+                      <div className="flex-1">
+                        <h4 className="font-bold text-red-400 mb-1">Checkout Notice</h4>
                         <p className="text-gray-300 text-sm mb-3">
-                          "{typeof checkoutError === 'object' ? (checkoutError?.message || checkoutError?.code || JSON.stringify(checkoutError)) : String(checkoutError || '')}"
+                          {typeof checkoutError === 'object' ? (checkoutError?.message || checkoutError?.code || JSON.stringify(checkoutError)) : String(checkoutError || '')}
                         </p>
-                        {selectedPayment !== 'wallet' ? (
-                          <>
-                            <p className="text-gray-400 text-sm italic">
-                              This typically happens due to insufficient funds or a daily bank limit. Would you like to try paying with your GlobalX Wallet instead?
-                            </p>
+                        <div className="flex items-center gap-3">
+                          {selectedPayment !== 'direct_bank' && (
                             <button 
                               onClick={() => {
                                 setCheckoutError(null);
-                                setSelectedPayment('wallet');
+                                setSelectedPayment('direct_bank');
                               }}
-                              className="mt-3 px-6 py-3 min-h-[44px] bg-[var(--bg-tertiary)] hover:bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-sm font-bold transition-all cursor-pointer"
+                              className="px-4 py-2 bg-[var(--bg-tertiary)] hover:bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-xs font-bold transition-all cursor-pointer"
                             >
-                              Use Wallet
+                              Try Direct Bank Transfer
                             </button>
-                          </>
-                        ) : (
-                          <div className="flex items-center gap-3 mt-3">
-                            <button 
-                              onClick={() => {
-                                setCheckoutError(null);
-                                navigate('/wallet');
-                              }}
-                              className="px-5 py-2.5 min-h-[40px] bg-[var(--bg-tertiary)] hover:bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-sm font-bold transition-all cursor-pointer"
-                            >
-                              View Wallet
-                            </button>
-                            <button 
-                              onClick={() => setCheckoutError(null)}
-                              className="px-4 py-2.5 min-h-[40px] text-gray-400 hover:text-white text-sm transition-all cursor-pointer"
-                            >
-                              Dismiss
-                            </button>
-                          </div>
-                        )}
+                          )}
+                          <button 
+                            onClick={() => setCheckoutError(null)}
+                            className="px-4 py-2 text-gray-400 hover:text-white text-xs transition-all cursor-pointer"
+                          >
+                            Dismiss
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -1235,7 +1861,7 @@ const Cart = () => {
                      <div className="flex justify-between text-gray-500"><span>Reward Applied</span><span className="font-bold">-₦{gamificationDiscountAmount.toFixed(2)}</span></div>
                   )}
                   {calculatedAdDiscount > 0 && (
-                     <div className="flex justify-between text-blue-500"><span>Ad Boost Discount</span><span className="font-bold">-₦{calculatedAdDiscount.toFixed(2)}</span></div>
+                     <div className="flex justify-between text-lime-500"><span>Ad Boost Discount</span><span className="font-bold">-₦{calculatedAdDiscount.toFixed(2)}</span></div>
                   )}
                   {calculatedPromoDiscount > 0 && (
                      <div className="flex justify-between text-gray-500"><span>Promo Discount</span><span className="font-bold">-₦{calculatedPromoDiscount.toFixed(2)}</span></div>
@@ -1254,6 +1880,9 @@ const Cart = () => {
               </div>
             </div>
           </div>
+
+          {/* Bottom strip moved between the 2 payment system types */}
+          </>
         )}
 
         {/* STEP 4: DONE / RECEIPT */}
@@ -1261,14 +1890,30 @@ const Cart = () => {
           <div className="mt-8 sm:mt-16 flex flex-col items-center max-w-lg mx-auto text-center w-full">
             {/* Opay-style Success Header */}
             <div className="mb-8 flex flex-col items-center">
-              <div className={`w-24 h-24 rounded-full flex items-center justify-center mb-6 shadow-xl ${selectedPayment === 'direct_bank' ? 'bg-amber-500 shadow-amber-500/30' : 'bg-emerald-500 shadow-emerald-500/30'}`}>
-                 {selectedPayment === 'direct_bank' ? <Clock size={48} className="text-white" /> : <CheckCircle2 size={56} className="text-white" />}
+              <div className={`w-24 h-24 rounded-full flex items-center justify-center mb-6 shadow-xl ${
+                selectedPayment === 'direct_bank' ? 'bg-amber-500 shadow-amber-500/30' :
+                selectedPayment === 'cod' ? 'bg-lime-500 shadow-lime-500/30' :
+                'bg-lime-500 shadow-lime-500/30'
+              }`}>
+                 {selectedPayment === 'direct_bank' ? (
+                   <Clock size={48} className="text-white" />
+                 ) : selectedPayment === 'cod' ? (
+                   <Banknote size={48} className="text-white" />
+                 ) : (
+                   <CheckCircle2 size={56} className="text-white" />
+                 )}
               </div>
               <h1 className="text-3xl font-extrabold text-[var(--text-main)] mb-2">
-                {selectedPayment === 'direct_bank' ? 'Payment Pending' : 'Payment Successful'}
+                {selectedPayment === 'direct_bank' ? 'Payment Pending Verification' : 
+                 selectedPayment === 'cod' ? 'Order Placed (Cash on Delivery)' : 
+                 'Payment Successful'}
               </h1>
               <p className="text-[var(--text-muted)] text-base">
-                Order #{orderReceipt?.id?.substring(0,8)?.toUpperCase() || 'GX-8849'} {selectedPayment === 'direct_bank' ? 'is awaiting verification.' : 'has been secured in escrow.'}
+                Order #{orderReceipt?.id?.substring(0,8)?.toUpperCase() || 'GX-8849'} {
+                  selectedPayment === 'direct_bank' ? 'is awaiting seller verification of your payment receipt.' :
+                  selectedPayment === 'cod' ? 'will be settled upon receiving your delivery.' :
+                  'has been secured in escrow.'
+                }
               </p>
             </div>
 
@@ -1280,7 +1925,7 @@ const Cart = () => {
             {/* Opay-style Receipt Card */}
             <div className="w-full bg-white dark:bg-[#151515] rounded-[2rem] p-8 shadow-2xl text-left mb-8 relative border border-gray-100 dark:border-white/5">
                 <div className="absolute top-6 right-6 print:hidden">
-                   <button onClick={handlePrint} className="text-gray-400 hover:text-emerald-500 transition-colors p-2 bg-gray-50 dark:bg-black/20 rounded-full">
+                   <button onClick={handlePrint} className="text-gray-400 hover:text-lime-500 transition-colors p-2 bg-gray-50 dark:bg-black/20 rounded-full">
                       <Printer size={20} />
                    </button>
                 </div>
@@ -1294,12 +1939,20 @@ const Cart = () => {
                    </div>
                    <div className="flex justify-between items-center">
                      <span className="text-gray-500 dark:text-gray-400 font-medium">Payment Method</span>
-                     <span className="text-gray-900 dark:text-white font-bold capitalize">{selectedPayment.replace('_', ' ')}</span>
+                     <span className="text-gray-900 dark:text-white font-bold">
+                       {selectedPayment === 'direct_bank' ? 'Direct Bank Transfer' :
+                        selectedPayment === 'cod' ? 'Cash on Delivery' :
+                        selectedPayment.replace('_', ' ')}
+                     </span>
                    </div>
                    <div className="flex justify-between items-center">
                      <span className="text-gray-500 dark:text-gray-400 font-medium">Status</span>
-                     <span className={selectedPayment === 'direct_bank' ? 'text-amber-500 font-bold bg-amber-500/10 px-3 py-1 rounded-full text-sm' : 'text-emerald-500 font-bold bg-emerald-500/10 px-3 py-1 rounded-full text-sm'}>
-                        {selectedPayment === 'direct_bank' ? 'Pending' : 'Successful'}
+                     <span className={
+                       selectedPayment === 'direct_bank' ? 'text-amber-500 font-bold bg-amber-500/10 px-3 py-1 rounded-full text-sm' :
+                       selectedPayment === 'cod' ? 'text-lime-500 font-bold bg-lime-500/10 px-3 py-1 rounded-full text-sm' :
+                       'text-lime-500 font-bold bg-lime-500/10 px-3 py-1 rounded-full text-sm'
+                     }>
+                        {selectedPayment === 'direct_bank' ? 'Pending Verification' : selectedPayment === 'cod' ? 'Pay on Delivery' : 'Successful'}
                      </span>
                    </div>
                    <div className="flex justify-between items-center">
@@ -1318,168 +1971,462 @@ const Cart = () => {
                      <span className="text-gray-900 dark:text-white font-semibold">₦{(finalReceipt?.subtotal || subtotal).toFixed(2)}</span>
                    </div>
                    {(finalReceipt?.gamificationDiscountAmount > 0 || gamificationDiscountAmount > 0) && (
-                      <div className="flex justify-between items-center text-emerald-500">
+                      <div className="flex justify-between items-center text-lime-500">
                         <span>Reward Discount</span>
                         <span className="font-semibold">-₦{(finalReceipt?.gamificationDiscountAmount || gamificationDiscountAmount).toFixed(2)}</span>
                       </div>
                    )}
                    {(finalReceipt?.adDiscountAmount > 0 || calculatedAdDiscount > 0) && (
-                      <div className="flex justify-between items-center text-blue-500">
+                      <div className="flex justify-between items-center text-lime-500">
                         <span>Ad Boost Discount</span>
                         <span className="font-semibold">-₦{(finalReceipt?.adDiscountAmount || calculatedAdDiscount).toFixed(2)}</span>
                       </div>
                    )}
-                   {(finalReceipt?.promoDiscount > 0 || calculatedPromoDiscount > 0) && (
-                      <div className="flex justify-between items-center text-emerald-500">
-                        <span>Promo Code</span>
-                        <span className="font-semibold">-₦{(finalReceipt?.promoDiscount || calculatedPromoDiscount).toFixed(2)}</span>
+                   {(finalReceipt?.promoDiscount > 0 || calculatedPromoDiscount > 0 || appliedPromo?.promoCard) && (
+                      <div className="flex justify-between items-center text-lime-500">
+                        <span>Promo Card ({orderReceipt?.promoCode || appliedPromo?.code || 'APPLIED'})</span>
+                        <span className="font-semibold">
+                          {(finalReceipt?.promoDiscount || calculatedPromoDiscount) > 0
+                            ? `-₦${(finalReceipt?.promoDiscount || calculatedPromoDiscount).toFixed(2)}`
+                            : 'FREE DELIVERY 🚚'}
+                        </span>
                       </div>
                    )}
                    <div className="flex justify-between items-center">
                      <span className="text-gray-500 dark:text-gray-400">Shipping Fee</span>
-                     <span className="text-gray-900 dark:text-white font-semibold">₦{(finalReceipt?.shipping || shipping).toFixed(2)}</span>
+                     <span className="text-gray-900 dark:text-white font-semibold">
+                       {isFreeDeliveryPromo ? '₦0.00 (Free Delivery 🚚)' : `₦${(finalReceipt?.shipping ?? shipping).toFixed(2)}`}
+                     </span>
                    </div>
                 </div>
             </div>
 
-            {selectedPayment === 'direct_bank' && orderReceipt?.seller?.store && (
-                <div className="w-full bg-amber-50 dark:bg-amber-500/5 rounded-[2rem] p-8 border border-amber-500/20 text-left mb-8">
-                   <h3 className="text-amber-600 dark:text-amber-500 font-bold mb-4 flex items-center gap-2 text-lg"><Clock size={20} /> Awaiting Transfer</h3>
-                   <p className="text-amber-600/80 dark:text-amber-500/80 mb-6 leading-relaxed">Please transfer the exact amount to the bank details below. Upload your proof of payment in your Orders dashboard once completed.</p>
-                   
-                   <div className="bg-white dark:bg-black/20 rounded-2xl p-6 space-y-4 shadow-sm">
-                      <div className="flex justify-between"><span className="text-[var(--text-muted)]">Bank Name</span><span className="font-bold text-[var(--text-main)] text-right">{orderReceipt.seller.store.bankName || 'N/A'}</span></div>
-                      <div className="flex justify-between"><span className="text-[var(--text-muted)]">Account Number</span><span className="font-bold text-[var(--text-main)] text-right">{orderReceipt.seller.store.accountNumber || 'N/A'}</span></div>
-                      <div className="flex justify-between"><span className="text-[var(--text-muted)]">Account Name</span><span className="font-bold text-[var(--text-main)] text-right">{orderReceipt.seller.store.accountName || 'N/A'}</span></div>
-                   </div>
-                </div>
-             )}
+            {selectedPayment === 'direct_bank' && (orderReceipt?.seller?.store || proofSellerBank || orderReceipt?.bankDetails) && (() => {
+                const bank = proofSellerBank || orderReceipt?.seller?.store || orderReceipt?.bankDetails;
+                return (
+                  <div className="w-full nue-glass-card rounded-[2rem] p-6 sm:p-8 border border-lime-500/30 text-left mb-6">
+                     <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
+                       <div className="flex items-center gap-3">
+                         <BankLogoBadge bankName={orderReceipt?.bankName || bank?.bankName} size="md" />
+                         <div>
+                           <h3 className="text-lime-700 dark:text-lime-400 font-extrabold text-base flex items-center gap-1.5">
+                             Transfer Details & Proof
+                           </h3>
+                           <p className="text-xs text-[var(--text-muted)]">Paid via {orderReceipt?.bankName || bank?.bankName || 'Direct Bank'}</p>
+                         </div>
+                       </div>
+                       <button
+                         type="button"
+                         onClick={() => setIsPrintableReceiptOpen(true)}
+                         className="px-4 py-2 rounded-xl nue-glass-primary text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                       >
+                         <Receipt size={14} /> Official Receipt
+                       </button>
+                     </div>
+                     
+                     <div className="bg-[var(--bg-primary)] rounded-2xl p-5 space-y-3 border border-[var(--border-color)] text-sm">
+                        <div className="flex justify-between"><span className="text-[var(--text-muted)]">Bank Name</span><span className="font-bold text-[var(--text-main)] text-right">{orderReceipt?.bankName || bank?.bankName || 'N/A'}</span></div>
+                        <div className="flex justify-between"><span className="text-[var(--text-muted)]">Account Number</span><span className="font-mono font-bold text-[var(--text-main)] text-right">{orderReceipt?.accountNumber || bank?.accountNumber || 'N/A'}</span></div>
+                        <div className="flex justify-between"><span className="text-[var(--text-muted)]">Account Name</span><span className="font-bold text-[var(--text-main)] text-right">{orderReceipt?.accountName || bank?.accountName || 'N/A'}</span></div>
+                        {orderReceipt?.transactionRef && (
+                          <div className="flex justify-between"><span className="text-[var(--text-muted)]">Transfer Reference</span><span className="font-mono font-bold text-lime-600 dark:text-lime-400 text-right">{orderReceipt.transactionRef}</span></div>
+                        )}
+                     </div>
+                  </div>
+                );
+            })()}
 
-             <div className="flex gap-4 w-full flex-col">
-                <Link to="/buyer/dashboard" className={`w-full text-white font-bold py-4 rounded-2xl transition-all shadow-lg hover:-translate-y-1 ${selectedPayment === 'direct_bank' ? 'bg-amber-500 shadow-amber-500/20 hover:bg-amber-600' : 'bg-emerald-500 shadow-emerald-500/20 hover:bg-emerald-600'}`}>Track My Order</Link>
+             <div className="flex gap-3 w-full flex-col">
+                <button
+                  type="button"
+                  onClick={() => setIsPrintableReceiptOpen(true)}
+                  className="w-full py-4 px-5 rounded-2xl border border-lime-500/35 bg-lime-500/10 hover:bg-lime-500/20 text-lime-700 dark:text-lime-300 font-black flex items-center justify-center gap-2 transition cursor-pointer"
+                >
+                  <Receipt size={18} />
+                  <span>View Official Buyer Receipt</span>
+                </button>
+                <Link to="/buyer/dashboard" className={`w-full text-white font-bold py-4 rounded-2xl transition-all shadow-lg hover:-translate-y-1 ${
+                  selectedPayment === 'direct_bank' ? 'bg-amber-500 shadow-amber-500/20 hover:bg-amber-600' :
+                  selectedPayment === 'cod' ? 'bg-lime-500 shadow-lime-500/20 hover:bg-lime-500' :
+                  'bg-lime-500 shadow-lime-500/20 hover:bg-lime-500'
+                }`}>Track My Order</Link>
                 <Link to="/shop" className="w-full bg-white dark:bg-[#151515] border border-gray-100 dark:border-white/5 text-[var(--text-main)] py-4 font-bold rounded-2xl hover:bg-gray-50 dark:hover:bg-white/5 transition-colors">Done</Link>
              </div>
           </div>
         )}
       </div>
 
-      {/* Premium Green Modal for Direct Payment */}
-      {/* Premium Red Modal for Direct Payment */}
-      {isProofModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#050505]/80 backdrop-blur-sm p-4">
-          <div className="premium-glass border-transparent rounded-2xl w-full max-w-md p-8 relative overflow-hidden">
-            <div className="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-[var(--accent-gray)] to-gray-600"></div>
+      {/* Upgraded Multi-Bank Direct Transfer Panel & Instant Order Receipt */}
+      {isProofModalOpen && (() => {
+        const rawBank = sellerBankList[selectedBankIndex] || proofSellerBank || {};
+        const isPlaceholderBank = !rawBank?.accountNumber || rawBank.accountNumber === '1234567890' || /openslug/i.test(rawBank.bankName || '');
+        const activeBank = isPlaceholderBank ? {} : rawBank;
+        return (
+        <div className="fixed inset-0 z-50 flex items-stretch sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4 overflow-y-auto">
+          <div className="bg-[var(--bg-primary)] sm:bg-[var(--bg-secondary)] text-[var(--text-main)] border-0 sm:border sm:border-[var(--border-color)] rounded-none sm:rounded-3xl w-full sm:max-w-lg min-h-screen sm:min-h-0 p-5 sm:p-7 relative overflow-hidden sm:my-auto sm:max-h-[92vh] overflow-y-auto shadow-2xl">
+            <div className="absolute top-0 left-0 w-full h-1.5 bg-gradient-to-r from-lime-400 via-lime-500 to-lime-600" />
             
             <button 
-              onClick={() => { setIsProofModalOpen(false); setProofUploadSuccess(false); }}
-              className="absolute top-4 right-4 text-gray-400/60 hover:text-[var(--accent-gray)] transition"
+              type="button"
+              onClick={() => { setIsProofModalOpen(false); setProofUploadSuccess(false); setProofSellerName(null); }}
+              className="absolute top-4 right-4 p-2 rounded-xl nue-glass-btn text-[var(--text-muted)] hover:text-[var(--text-main)] transition cursor-pointer z-20"
+              aria-label="Close modal"
             >
-              <X size={20} />
+              <X size={18} />
             </button>
 
             {proofUploadSuccess ? (
-              <div className="text-center py-8 relative z-10">
-                <div className="w-20 h-20 bg-[var(--accent-gray-dim)] rounded-full flex items-center justify-center mx-auto mb-6 shadow-[0_0_30px_var(--accent-gray-dim)]">
-                  <CheckCircle2 size={40} className="text-[var(--accent-gray)]" />
+              <div className="relative z-10 space-y-5 pt-2">
+                {/* Centered Glossy Green 3D Checkmark & Payment Successful Hero */}
+                <div className="relative rounded-3xl bg-gradient-to-b from-emerald-500/15 via-emerald-500/5 to-transparent pt-6 pb-2 px-4 text-center">
+                  <div className="mx-auto w-20 h-20 rounded-full bg-gradient-to-br from-emerald-400 via-emerald-500 to-green-600 shadow-[0_14px_30px_rgba(16,185,129,0.35),inset_0_2px_6px_rgba(255,255,255,0.45)] flex items-center justify-center text-white mb-4">
+                    <Check size={40} strokeWidth={3.2} />
+                  </div>
+                  <h2 className="text-2xl font-black text-[var(--text-main)] tracking-tight">
+                    Payment Successful 🎉
+                  </h2>
+                  <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-1.5 max-w-xs mx-auto leading-relaxed">
+                    Your payment proof has been submitted. Your official order receipt is ready below.
+                  </p>
                 </div>
-                <h2 className="text-3xl font-extrabold text-[var(--text-main)] mb-4">Payment Pending</h2>
-                <p className="text-[var(--text-muted)] mb-8 leading-relaxed">
-                  Your proof of payment has been uploaded successfully. The seller will review and verify your payment shortly to generate your receipt.
-                </p>
-                <button 
-                  onClick={() => { setIsProofModalOpen(false); setCheckoutStep(4); setOrderReceipt({ id: proofOrderId, seller: { store: proofSellerBank } }); }}
-                  className="w-full py-4 bg-[var(--accent-gray)] text-[var(--bg-primary)] font-bold text-lg rounded-xl hover:opacity-90 transition shadow-[0_0_20px_var(--accent-gray-dim)] hover-3d"
-                >
-                  Continue to Orders
-                </button>
+
+                {/* Instant Formatted Order Receipt Preview */}
+                <div className="bg-white text-slate-900 rounded-2xl p-5 border border-slate-200 shadow-lg space-y-3 text-xs">
+                  <div className="flex items-center justify-between border-b border-dashed border-slate-300 pb-3">
+                    <div>
+                      <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Receipt Reference</p>
+                      <p className="font-mono font-black text-sm text-slate-900">
+                        #{String(submittedReceiptOrder?.id || proofOrderId || 'ORDER').slice(-8).toUpperCase()}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Amount Paid</p>
+                      <p className="text-lg font-black text-lime-700">
+                        ₦{Number(
+                          proofTotal ||
+                          submittedReceiptOrder?.totalAmount ||
+                          submittedReceiptOrder?.total ||
+                          finalReceipt?.total ||
+                          (Array.isArray(submittedReceiptOrder?.items)
+                            ? submittedReceiptOrder.items.reduce((s, it) => s + Number(it.price || 0) * Number(it.quantity || 1), 0)
+                            : 0)
+                        ).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Selected Bank with Bank Logo */}
+                  <div className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <BankLogoBadge bankName={activeBank.bankName} size="sm" />
+                      <div className="min-w-0">
+                        <p className="font-extrabold text-slate-900 truncate">{activeBank.bankName || 'Direct Bank Transfer'}</p>
+                        <p className="font-mono text-[11px] text-slate-600 truncate">
+                          {activeBank.accountNumber
+                            ? `${activeBank.accountNumber}${activeBank.accountName ? ` • ${activeBank.accountName}` : ''}`
+                            : `Verified Transfer • ${proofSellerName || "whats'app shop"}`}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-mono font-bold text-slate-500 shrink-0">
+                      Ref: {proofTransactionRef}
+                    </span>
+                  </div>
+
+                  {/* Ordered Items */}
+                  {Array.isArray(submittedReceiptOrder?.items) && submittedReceiptOrder.items.length > 0 && (
+                    <div className="border-t border-dashed border-slate-200 pt-2.5 space-y-1.5">
+                      <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Items</p>
+                      {consolidateOrderItems(submittedReceiptOrder.items).map((it, idx) => (
+                        <div key={it.productId || it.id || idx} className="flex justify-between items-center">
+                          <span className="font-semibold text-slate-700 truncate pr-2">
+                            {it.quantity}x {it.product?.title || it.title || 'Item'}
+                          </span>
+                          <span className="font-mono font-bold text-slate-900 shrink-0">
+                            ₦{(Number(it.priceAtTime ?? it.price ?? it.product?.price ?? 0) * (it.quantity || 1)).toLocaleString()}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Applied Promo Card Strip in Quick Receipt */}
+                  {submittedReceiptOrder?.promoCard && (
+                    <div className="border-t border-dashed border-slate-200 pt-2.5 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <img
+                          src={submittedReceiptOrder.promoCard.imageUrl || '/campaigns/add-to-cart.png'}
+                          alt={submittedReceiptOrder.promoCard.headline || 'Promo'}
+                          className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-black uppercase tracking-wider text-emerald-700 truncate">
+                            {submittedReceiptOrder.promoCard.headline || submittedReceiptOrder.promoCard.name}
+                          </p>
+                          <p className="text-[10px] font-mono font-bold text-slate-500">
+                            CODE: {submittedReceiptOrder.promoCard.promoCode}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black font-mono shrink-0">
+                        {submittedReceiptOrder.promoCard.discountSaved > 0
+                          ? `-₦${Number(submittedReceiptOrder.promoCard.discountSaved).toLocaleString()}`
+                          : 'FREE DELIVERY'}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Payment Proof Thumbnail & Delivery */}
+                  <div className="border-t border-dashed border-slate-200 pt-2.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[10px] font-bold uppercase text-slate-400">Delivery To</p>
+                      <p className="text-[11px] font-medium text-slate-700 truncate">{proofDeliveryAddress}</p>
+                    </div>
+                    {proofPreviewUrl && (
+                      <img src={proofPreviewUrl} alt="Payment proof" className="w-12 h-12 rounded-lg object-cover border border-slate-200 shrink-0" />
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setIsPrintableReceiptOpen(true)}
+                    className="py-3 px-4 rounded-xl nue-glass-btn font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Printer size={15} /> Print / Full Receipt
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsProofModalOpen(false);
+                      setCheckoutStep(4);
+                      setOrderReceipt(submittedReceiptOrder || { id: proofOrderId, seller: { store: activeBank } });
+                    }}
+                    className="py-3 px-4 rounded-xl nue-glass-primary font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <span>Continue to Orders</span>
+                    <ArrowRight size={15} />
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="relative z-10">
-                <div className="flex items-center gap-3 mb-6">
-                  <div className="p-3 bg-[var(--accent-gray-dim)] rounded-lg">
-                    <ShieldCheck size={28} className="text-[var(--accent-gray)]" />
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="p-2.5 rounded-2xl bg-lime-500/15 border border-lime-500/30 text-lime-500">
+                    <Building2 size={24} />
                   </div>
-                  <h2 className="text-2xl font-bold text-[var(--text-main)]">Direct Transfer Details</h2>
+                  <div>
+                    <h2 className="text-xl font-black text-[var(--text-main)]">Direct Bank Transfer</h2>
+                    <p className="text-xs text-[var(--text-muted)]">Select seller bank, copy account, & upload proof</p>
+                  </div>
                 </div>
 
-                <div className="bg-[var(--bg-tertiary)] border border-[var(--accent-gray)] rounded-xl p-6 mb-6 font-mono text-[var(--text-main)]">
-                  <p className="text-xs text-[var(--text-muted)] uppercase tracking-wider mb-1">Amount to Pay</p>
-                  <p className="text-2xl font-extrabold tracking-widest text-[var(--accent-gray)] mb-6"> ₦{proofTotal.toFixed(2)}</p>
-                  
-                  <p className="text-xs text-[var(--text-muted)] uppercase tracking-wider mb-1">Bank Name</p>
-                  <p className="text-lg font-bold mb-4">{proofSellerBank?.bankName || 'Not Provided'}</p>
-                  
-                  <p className="text-xs text-[var(--text-muted)] uppercase tracking-wider mb-1">Account Number</p>
-                  <p className="text-2xl font-extrabold tracking-widest text-[var(--accent-gray)] mb-4">{proofSellerBank?.accountNumber || 'N/A'}</p>
-                  
-                  <p className="text-xs text-[var(--text-muted)] uppercase tracking-wider mb-1">Account Name</p>
-                  <p className="text-lg font-bold">{proofSellerBank?.accountName || 'N/A'}</p>
-                  
-                  {proofSellerBank?.routingNumber && (
-                    <>
-                      <p className="text-xs text-[var(--text-muted)] uppercase tracking-wider mt-4 mb-1">Routing Number</p>
-                      <p className="text-lg font-bold">{proofSellerBank.routingNumber}</p>
-                    </>
+                {/* Amount Banner */}
+                <div className="p-4 rounded-2xl bg-gradient-to-r from-lime-500/15 via-lime-500/10 to-transparent border border-lime-500/30 flex items-center justify-between mb-4">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-muted)]">Amount to Pay</span>
+                  <span className="text-2xl font-black text-lime-600 dark:text-lime-400">₦{proofTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                </div>
+
+                {/* Multi-Bank Seller Receiving Selector Grid */}
+                {sellerBankList.length > 0 && (
+                  <div className="mb-4">
+                    <div className="flex items-center justify-between mb-2">
+                      <label className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                        Seller Receiving Accounts ({sellerBankList.length})
+                      </label>
+                      <span className="text-[10px] text-lime-600 dark:text-lime-400 font-bold">Tap to switch bank</span>
+                    </div>
+                    <div className="flex items-center gap-2.5 overflow-x-auto pb-1.5 snap-x">
+                      {sellerBankList.map((bank, idx) => {
+                        const selected = idx === selectedBankIndex;
+                        return (
+                          <button
+                            key={bank.id || idx}
+                            type="button"
+                            onClick={() => {
+                              setSelectedBankIndex(idx);
+                              setProofSellerBank(bank);
+                            }}
+                            className={`p-2.5 rounded-2xl border text-left flex items-center gap-2.5 transition-all cursor-pointer shrink-0 min-w-[175px] snap-start ${
+                              selected
+                                ? 'bg-lime-500/15 border-lime-500 shadow-xs ring-1 ring-lime-500/40'
+                                : 'bg-[var(--bg-primary)] border-[var(--border-color)] hover:border-lime-500/50'
+                            }`}
+                          >
+                            <BankLogoBadge bankName={bank.bankName} size="xs" shape="circle" />
+                            <div className="min-w-0">
+                              <p className="text-[11px] font-extrabold truncate text-[var(--text-main)]">{bank.bankName}</p>
+                              <p className="text-[10px] font-mono text-[var(--text-muted)] truncate">{bank.accountNumber}</p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Selected Bank Detail Card with Logo & 1-Click Copy (or No Payment Detail Notice) */}
+                {isPlaceholderBank ? (
+                  <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 mb-4 space-y-3 text-center">
+                    <p className="text-sm font-black text-amber-500">No payment detail available</p>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      This seller has not added bank or wallet details yet. Please contact the seller on WhatsApp to complete payment.
+                    </p>
+                    <a
+                      href={`https://wa.me/?text=${encodeURIComponent(`Hello ${proofSellerName || 'Seller'}, I want to pay for my order #${String(proofOrderId || '').slice(-6).toUpperCase()} (₦${proofTotal.toLocaleString()}). Please share your payment details.`)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-extrabold transition-colors"
+                    >
+                      Contact Seller on WhatsApp
+                    </a>
+                  </div>
+                ) : (
+                <div className="bg-[var(--bg-primary)] border border-[var(--border-color)] rounded-2xl p-4 mb-4 space-y-2.5">
+                  <div className="flex items-center gap-3 pb-2.5 border-b border-[var(--border-color)]">
+                    <BankLogoBadge bankName={activeBank?.bankName} size="md" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] font-bold">Pay Into Bank</p>
+                      <p className="text-base font-black text-[var(--text-main)] truncate">{activeBank?.bankName || 'Not Provided'}</p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] font-bold">Account Number</p>
+                      <p className="text-xl font-black font-mono tracking-wider text-lime-600 dark:text-lime-400">
+                        {activeBank?.accountNumber || 'N/A'}
+                      </p>
+                    </div>
+                    {activeBank?.accountNumber && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(activeBank.accountNumber);
+                          setCopiedBankAcct(true);
+                          toast.success('Account number copied!');
+                          setTimeout(() => setCopiedBankAcct(false), 2000);
+                        }}
+                        className="px-3 py-1.5 rounded-xl nue-glass-btn text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+                      >
+                        {copiedBankAcct ? <Check size={13} className="text-lime-500" /> : <Copy size={13} />}
+                        <span>{copiedBankAcct ? 'Copied' : 'Copy'}</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs pt-1">
+                    <span className="text-[var(--text-muted)] font-semibold">Account Name:</span>
+                    <span className="font-extrabold text-[var(--text-main)] text-right">{activeBank?.accountName || 'N/A'}</span>
+                  </div>
+                  {activeBank?.instructions && (
+                    <p className="text-[11px] text-lime-700 dark:text-lime-400 bg-lime-500/10 px-3 py-1.5 rounded-lg border border-lime-500/20">
+                      💡 {activeBank.instructions}
+                    </p>
                   )}
                 </div>
+                )}
 
-                <div className="space-y-4 mb-8">
+                {/* Upload Proof Inputs */}
+                <div className="space-y-3 mb-5">
                   <div>
-                    <label className="block text-sm font-semibold text-gray-200 mb-2">Upload Payment Receipt</label>
-                    <input 
-                      type="file" 
-                      accept="image/*"
-                      onChange={(e) => setProofFile(e.target.files[0])}
-                      className="w-full bg-[var(--bg-tertiary)] border border-[var(--accent-gray)] rounded-lg p-3 text-[var(--text-main)] file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-[var(--accent-gray)] file:text-[var(--bg-primary)] hover:file:opacity-90"
-                    />
+                    <label className="block text-xs font-bold text-[var(--text-main)] mb-1.5">Upload Payment Proof Screenshot</label>
+                    <label className="flex items-center gap-3 p-3 rounded-xl bg-[var(--bg-primary)] border border-dashed border-lime-500/60 hover:border-lime-500 cursor-pointer transition-colors">
+                      {proofPreviewUrl ? (
+                        <img src={proofPreviewUrl} alt="Preview" className="w-11 h-11 rounded-lg object-cover border border-[var(--border-color)] shrink-0" />
+                      ) : (
+                        <div className="w-11 h-11 rounded-lg bg-lime-500/15 flex items-center justify-center text-lime-500 shrink-0">
+                          <Upload size={18} />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-[var(--text-main)] truncate">
+                          {proofFile ? proofFile.name : 'Choose transfer receipt image...'}
+                        </p>
+                        <p className="text-[10px] text-[var(--text-muted)]">PNG, JPG screenshot from bank app</p>
+                      </div>
+                      <input 
+                        type="file" 
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            setProofFile(file);
+                            try { setProofPreviewUrl(URL.createObjectURL(file)); } catch {}
+                          }
+                        }}
+                      />
+                    </label>
                   </div>
                   <div>
-                    <label className="block text-sm font-semibold text-gray-200 mb-2">Transaction Reference / Memo</label>
+                    <label className="block text-xs font-bold text-[var(--text-main)] mb-1.5">Transaction Reference / Sender Name</label>
                     <input 
                       type="text" 
                       value={proofTransactionRef}
                       onChange={(e) => setProofTransactionRef(e.target.value)}
-                      placeholder="E.g., TRF-2026-XYZ"
-                      className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] focus:border-[var(--accent-gray)] outline-none rounded-lg p-4 text-[var(--text-main)] bg-[var(--bg-tertiary)] placeholder-gray-500"
+                      placeholder="E.g., TRF-2026-XYZ or Sender Name"
+                      className="w-full bg-[var(--bg-primary)] border border-[var(--border-color)] focus:border-lime-500 outline-none rounded-xl p-3 text-sm text-[var(--text-main)] placeholder-gray-500"
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-semibold text-gray-200 mb-2">Delivery / Pickup Address</label>
+                    <label className="block text-xs font-bold text-[var(--text-main)] mb-1.5">Delivery / Pickup Address</label>
                     <textarea 
                       value={proofDeliveryAddress}
                       onChange={(e) => setProofDeliveryAddress(e.target.value)}
-                      placeholder="Provide your exact delivery address, or specify your pickup location."
-                      className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] focus:border-[var(--accent-gray)] outline-none rounded-lg p-4 text-[var(--text-main)] bg-[var(--bg-tertiary)] placeholder-gray-500 resize-none h-24"
+                      placeholder="Provide your exact delivery address, or specify pickup location."
+                      className="w-full bg-[var(--bg-primary)] border border-[var(--border-color)] focus:border-lime-500 outline-none rounded-xl p-3 text-sm text-[var(--text-main)] placeholder-gray-500 resize-none h-20"
                     ></textarea>
                   </div>
                 </div>
 
                 <button 
+                  type="button"
                   onClick={handleUploadProof}
                   disabled={isUploadingProof || !proofFile || !proofTransactionRef || !proofDeliveryAddress}
-                  className="w-full py-4 bg-[var(--accent-gray)] text-[var(--bg-primary)] font-bold text-lg rounded-xl hover:opacity-90 transition disabled:opacity-50 disabled:cursor-not-allowed shadow-[0_0_20px_var(--accent-gray-dim)] hover-3d mb-4"
+                  className="w-full py-3.5 rounded-2xl nue-glass-primary font-black text-sm uppercase tracking-wider transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  Submit Payment Proof
+                  Submit Proof & View Order Receipt
                 </button>
 
+                {/* Circular Horizontal Scrollable Nigerian Banks & Wallets Strip — placed below modal content at bottom */}
+                <div className="mt-5 pt-4 border-t border-[var(--border-color)]">
+                  <CircularBankLogoStrip
+                    darkSurface={true}
+                    selectedBankName={buyerTransferFromBank || activeBank?.bankName || ''}
+                    sellerAccounts={sellerBankList}
+                    title="Supported Nigerian Wallets & Banks"
+                    onSelectBank={(preset, matchedSellerAcct) => {
+                      setBuyerTransferFromBank(preset.name);
+                      if (matchedSellerAcct) {
+                        const idx = sellerBankList.findIndex((b) => b.id === matchedSellerAcct.id);
+                        if (idx >= 0) {
+                          setSelectedBankIndex(idx);
+                          setProofSellerBank(sellerBankList[idx]);
+                        }
+                      }
+                    }}
+                  />
+                </div>
+
                 {isUploadingProof && (
-                  <div className="absolute inset-0 bg-[#050505]/80 backdrop-blur-md flex flex-col items-center justify-center z-50 rounded-2xl">
-                    <div className="relative w-24 h-24 mb-6">
-                      <div className="absolute inset-0 rounded-full border-4 border-transparent border-t-[var(--accent-gray)] border-r-[var(--accent-gray)] animate-spin"></div>
-                      <div className="absolute inset-2 rounded-full border-4 border-transparent border-b-white border-l-white animate-[spin_1.5s_linear_infinite_reverse]"></div>
-                      <div className="absolute inset-0 flex items-center justify-center text-3xl drop-shadow-[0_10px_10px_rgba(0,0,0,0.5)] animate-bounce">
+                  <div className="absolute inset-0 bg-black/85 backdrop-blur-md flex flex-col items-center justify-center z-50 rounded-3xl">
+                    <div className="relative w-20 h-20 mb-5">
+                      <div className="absolute inset-0 rounded-full border-4 border-transparent border-t-lime-500 border-r-lime-500 animate-spin" />
+                      <div className="absolute inset-0 flex items-center justify-center text-3xl animate-bounce">
                         {loadingStep === 1 && '🧮'}
                         {loadingStep === 2 && '🔎'}
-                        {loadingStep === 3 && '🚀'}
+                        {loadingStep === 3 && '🧾'}
                       </div>
                     </div>
-                    <div className="text-xl font-bold text-[var(--text-main)] mb-2">
-                      {loadingStep === 1 && 'Calculating Total Price...'}
-                      {loadingStep === 2 && 'Checking Proof...'}
-                      {loadingStep === 3 && 'Finalizing Payment...'}
+                    <div className="text-lg font-extrabold text-white mb-1">
+                      {loadingStep === 1 && 'Creating Order...'}
+                      {loadingStep === 2 && 'Uploading Payment Proof...'}
+                      {loadingStep === 3 && 'Generating Order Receipt...'}
                     </div>
-                    <div className="text-sm text-[var(--text-muted)] animate-pulse">
-                      Please do not close this window
+                    <div className="text-xs text-lime-400 animate-pulse">
+                      Please wait a moment
                     </div>
                   </div>
                 )}
@@ -1487,7 +2434,14 @@ const Cart = () => {
             )}
           </div>
         </div>
-      )}
+        );
+      })()}
+
+      <PrintableReceiptModal
+        isOpen={isPrintableReceiptOpen}
+        onClose={() => setIsPrintableReceiptOpen(false)}
+        order={submittedReceiptOrder || orderReceipt}
+      />
 
 
     </div>

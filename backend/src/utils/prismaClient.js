@@ -60,6 +60,9 @@ function resolveAndOptimizeDatabaseUrl() {
 const activeDatabaseUrl = resolveAndOptimizeDatabaseUrl();
 if (activeDatabaseUrl) {
     process.env.DATABASE_URL = activeDatabaseUrl;
+    if (!process.env.DIRECT_URL && (activeDatabaseUrl.startsWith('postgres://') || activeDatabaseUrl.startsWith('postgresql://'))) {
+        process.env.DIRECT_URL = activeDatabaseUrl;
+    }
 }
 
 // In production, only log errors and warnings — query logging leaks SQL and is a performance sink.

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search, MapPin, Package, CheckCircle, XCircle, Clock, ChevronRight, Eye, Send, Truck, Printer } from 'lucide-react';
@@ -22,34 +22,67 @@ const OrdersView = ({ orders, storeConfig, setPackingOrder, setShippingOrder, ap
   const [ratingComment, setRatingComment] = useState('');
   const [isRating, setIsRating] = useState(false);
 
+  const receiptTimerRef = useRef([]);
+
+  const clearReceiptTimers = () => {
+    receiptTimerRef.current.forEach(timer => clearTimeout(timer));
+    receiptTimerRef.current = [];
+  };
+
+  useEffect(() => {
+    return () => {
+      clearReceiptTimers();
+    };
+  }, []);
+
   const handleGenerateReceipt = (order, e) => {
-    if (e && e.stopPropagation) e.stopPropagation();
+    if (e) {
+      if (e.stopPropagation) e.stopPropagation();
+      if (e.preventDefault) e.preventDefault();
+    }
     if (!order) return;
-    setGeneratingOrderId(order.id);
+    const orderId = order.id || order._id;
+    if (!orderId) return;
+
+    clearReceiptTimers();
+
+    // Close order details modal if open so overlays do not conflict
+    setSelectedOrderDetails(null);
+
+    setGeneratingOrderId(orderId);
     setGeneratingStep(1);
 
-    setTimeout(() => {
+    const t1 = setTimeout(() => {
       setGeneratingStep(2);
-    }, 320);
+    }, 450);
 
-    setTimeout(() => {
+    const t2 = setTimeout(() => {
       setGeneratingStep(3);
-    }, 640);
+    }, 950);
 
-    setTimeout(() => {
+    const t3 = setTimeout(() => {
       setGeneratingOrderId(null);
       setGeneratingStep(1);
       setReceiptOrder(order);
-    }, 950);
+    }, 1450);
+
+    receiptTimerRef.current = [t1, t2, t3];
+  };
+
+  const handleCancelGenerate = (e) => {
+    if (e && e.stopPropagation) e.stopPropagation();
+    clearReceiptTimers();
+    setGeneratingOrderId(null);
+    setGeneratingStep(1);
   };
   
   const { requestOrderAddress } = useSellerStore();
-  const currentOrderDetails = selectedOrderDetails ? (orders?.find(o => o.id === selectedOrderDetails.id) || selectedOrderDetails) : null;
+  const currentOrderDetails = selectedOrderDetails ? (orders?.find(o => (o.id || o._id) === (selectedOrderDetails.id || selectedOrderDetails._id)) || selectedOrderDetails) : null;
   const [searchQuery, setSearchQuery] = useState('');
 
   const filteredOrders = orders?.filter(order => {
     const q = searchQuery.toLowerCase();
-    const idMatch = (order.id || '').toLowerCase().includes(q);
+    const idMatch = String(order.id || order._id || '').toLowerCase().includes(q);
     const nameMatch = (order.user?.name || order.buyer?.fullName || '').toLowerCase().includes(q);
     return idMatch || nameMatch;
   });
@@ -125,9 +158,12 @@ const OrdersView = ({ orders, storeConfig, setPackingOrder, setShippingOrder, ap
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
         <AnimatePresence>
-          {filteredOrders?.length > 0 ? filteredOrders.map((order, i) => (
+          {filteredOrders?.length > 0 ? filteredOrders.map((order, i) => {
+            const currentId = order.id || order._id;
+            const isGeneratingThis = generatingOrderId === currentId;
+            return (
             <motion.div 
-              key={order.id} 
+              key={currentId || i} 
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
@@ -141,7 +177,7 @@ const OrdersView = ({ orders, storeConfig, setPackingOrder, setShippingOrder, ap
                 
                 <div className="flex justify-between items-start mb-5 gap-2">
                   <div className="flex flex-col gap-1 min-w-0">
-                    <span className="text-[11px] font-mono font-bold text-slate-500 dark:text-zinc-400 tracking-wider uppercase">#{order.id.slice(-8)}</span>
+                    <span className="text-[11px] font-mono font-bold text-slate-500 dark:text-zinc-400 tracking-wider uppercase">#{String(currentId || '').slice(-8)}</span>
                     <h3 className="font-black text-xl text-slate-900 dark:text-white line-clamp-1">{order.user?.name || order.buyer?.fullName || 'Guest User'}</h3>
                   </div>
                   <span className={`px-3 py-1.5 rounded-full text-[10px] font-black border ${getStatusColor(order.status)} whitespace-nowrap shadow-2xs uppercase tracking-wider shrink-0`}>
@@ -274,10 +310,10 @@ const OrdersView = ({ orders, storeConfig, setPackingOrder, setShippingOrder, ap
                   <button
                     type="button"
                     onClick={(e) => handleGenerateReceipt(order, e)}
-                    disabled={generatingOrderId === order.id}
-                    className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white py-2.5 rounded-xl text-xs font-bold transition-all shadow-md mt-2 cursor-pointer disabled:opacity-75"
+                    disabled={isGeneratingThis}
+                    className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white py-2.5 rounded-xl text-xs font-bold transition-all shadow-md mt-2 cursor-pointer disabled:opacity-75 relative z-20"
                   >
-                    {generatingOrderId === order.id ? (
+                    {isGeneratingThis ? (
                       <>
                         <Clock className="w-4 h-4 animate-spin text-white" />
                         <span>Generating Receipt...</span>
@@ -292,7 +328,7 @@ const OrdersView = ({ orders, storeConfig, setPackingOrder, setShippingOrder, ap
                 </div>
               </div>
             </motion.div>
-          )) : (
+          );}) : (
             <motion.div 
               initial={{ opacity: 0 }} animate={{ opacity: 1 }}
               className="col-span-full flex flex-col items-center justify-center p-12 bg-white dark:bg-[#111] rounded-2xl border border-dashed border-[var(--accent-gray)]"
@@ -374,10 +410,10 @@ const OrdersView = ({ orders, storeConfig, setPackingOrder, setShippingOrder, ap
                 <button
                   type="button"
                   onClick={(e) => handleGenerateReceipt(currentOrderDetails, e)}
-                  disabled={generatingOrderId === currentOrderDetails.id}
+                  disabled={generatingOrderId === (currentOrderDetails.id || currentOrderDetails._id)}
                   className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white rounded-lg text-xs font-bold transition-all shadow-sm cursor-pointer disabled:opacity-75"
                 >
-                  {generatingOrderId === currentOrderDetails.id ? (
+                  {generatingOrderId === (currentOrderDetails.id || currentOrderDetails._id) ? (
                     <>
                       <Clock className="w-3.5 h-3.5 animate-spin text-white" />
                       <span>Generating...</span>
@@ -592,6 +628,16 @@ const OrdersView = ({ orders, storeConfig, setPackingOrder, setShippingOrder, ap
             {/* Top decorative stripe */}
             <div className="absolute top-0 left-0 right-0 h-2 bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-600" />
 
+            {/* Cancel Button */}
+            <button
+              type="button"
+              onClick={handleCancelGenerate}
+              className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors p-1"
+              title="Cancel"
+            >
+              <XCircle className="w-5 h-5" />
+            </button>
+
             {/* Pulsing Icon */}
             <div className="relative mt-2 mb-4">
               <div className="w-16 h-16 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shadow-md">
@@ -611,36 +657,36 @@ const OrdersView = ({ orders, storeConfig, setPackingOrder, setShippingOrder, ap
 
             {/* Stepper info */}
             <div className="w-full space-y-2.5 bg-slate-50 dark:bg-zinc-800/60 p-4 rounded-2xl border border-slate-100 dark:border-zinc-700/60 text-left text-xs mb-5">
-              <div className="flex items-center gap-2">
-                <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold ${generatingStep >= 1 ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-500'}`}>
-                  ✓
+              <div className="flex items-center gap-2.5">
+                <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 transition-colors ${generatingStep > 1 ? 'bg-emerald-500 text-white' : generatingStep === 1 ? 'bg-emerald-100 text-emerald-700 border border-emerald-400 animate-pulse' : 'bg-slate-200 text-slate-500'}`}>
+                  {generatingStep > 1 ? '✓' : '1'}
                 </span>
-                <span className={`font-semibold ${generatingStep >= 1 ? 'text-slate-800 dark:text-zinc-100' : 'text-slate-400'}`}>
+                <span className={`font-semibold text-xs transition-colors ${generatingStep >= 1 ? 'text-slate-800 dark:text-zinc-100' : 'text-slate-400'}`}>
                   Verifying ledger & order line items
                 </span>
               </div>
-              <div className="flex items-center gap-2">
-                <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold ${generatingStep >= 2 ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-500'}`}>
-                  {generatingStep >= 2 ? '✓' : '2'}
+              <div className="flex items-center gap-2.5">
+                <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 transition-colors ${generatingStep > 2 ? 'bg-emerald-500 text-white' : generatingStep === 2 ? 'bg-emerald-100 text-emerald-700 border border-emerald-400 animate-pulse' : 'bg-slate-200 dark:bg-zinc-700 text-slate-500'}`}>
+                  {generatingStep > 2 ? '✓' : '2'}
                 </span>
-                <span className={`font-semibold ${generatingStep >= 2 ? 'text-slate-800 dark:text-zinc-100' : 'text-slate-400'}`}>
+                <span className={`font-semibold text-xs transition-colors ${generatingStep >= 2 ? 'text-slate-800 dark:text-zinc-100' : 'text-slate-400'}`}>
                   Computing subtotal, shipping, and taxes
                 </span>
               </div>
-              <div className="flex items-center gap-2">
-                <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold ${generatingStep >= 3 ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-500'}`}>
+              <div className="flex items-center gap-2.5">
+                <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 transition-colors ${generatingStep >= 3 ? 'bg-emerald-100 text-emerald-700 border border-emerald-400 animate-pulse' : 'bg-slate-200 dark:bg-zinc-700 text-slate-500'}`}>
                   {generatingStep >= 3 ? '✓' : '3'}
                 </span>
-                <span className={`font-semibold ${generatingStep >= 3 ? 'text-slate-800 dark:text-zinc-100' : 'text-slate-400'}`}>
+                <span className={`font-semibold text-xs transition-colors ${generatingStep >= 3 ? 'text-slate-800 dark:text-zinc-100' : 'text-slate-400'}`}>
                   Signing cryptographic QR verification seal
                 </span>
               </div>
             </div>
 
             {/* Progress bar */}
-            <div className="w-full bg-slate-100 dark:bg-zinc-800 h-2 rounded-full overflow-hidden">
+            <div className="w-full bg-slate-100 dark:bg-zinc-800 h-2.5 rounded-full overflow-hidden p-0.5">
               <div 
-                className="bg-emerald-500 h-full rounded-full transition-all duration-300 ease-out"
+                className="bg-gradient-to-r from-emerald-500 to-teal-400 h-full rounded-full transition-all duration-300 ease-out"
                 style={{ width: generatingStep === 1 ? '35%' : generatingStep === 2 ? '70%' : '100%' }}
               />
             </div>

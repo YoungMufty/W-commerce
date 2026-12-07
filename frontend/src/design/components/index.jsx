@@ -104,3 +104,34 @@ export const WStarRating = ({ rating = 0, max = 5, className = '' }) => {
     </div>
   );
 };
+
+export const WModal = ({ isOpen = true, onClose, title, children, className = '' }) => {
+  if (!isOpen) return null;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
+      <div
+        className={`w-full max-w-lg rounded-2xl bg-[var(--bg-card)] border border-[var(--border-color)] p-6 shadow-2xl ${className}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {title && (
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-lg font-bold text-[var(--text-main)]">{title}</h3>
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="text-[var(--text-muted)] hover:text-[var(--text-main)] text-sm font-bold px-2 py-1"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+        )}
+        {children}
+      </div>
+    </div>
+  );
+};

@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Sparkles, X, CheckCircle2, Tag, AlertCircle, ShoppingCart,
   MessageSquare, ShieldCheck, Bot, Send, Layers, Scale,
-  ExternalLink, Bell, RefreshCw, ArrowRight, Lock, Wallet, Camera, Mic, Volume2
+  ExternalLink, Bell, RefreshCw, ArrowRight, Lock, Wallet, Camera, Mic, Volume2, MessageCircle
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { apiClient } from '../../utils/apiClient';
@@ -45,7 +45,11 @@ export default function PayAINegotiationModal({
   const [comparisons, setComparisons] = useState([]);
   const [loadingCompare, setLoadingCompare] = useState(false);
   const [liveSellerPush, setLiveSellerPush] = useState(null);
-  const [isPlayingVoiceNote, setIsPlayingVoiceNote] = useState(false);
+
+  const cleanPhone = offer?.whatsappNumber || offer?.sellerPhone || offer?.seller?.phone ? String(offer.whatsappNumber || offer.sellerPhone || offer.seller?.phone).replace(/[^\d+]/g, '') : '';
+  const waUrl = cleanPhone 
+    ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(`Hi ${sellerName}, I'm negotiating on "${productTitle}". Can you send real photos and a voice note on WhatsApp?`)}`
+    : `https://wa.me/?text=${encodeURIComponent(`Hi ${sellerName}, I'm negotiating on "${productTitle}". Can you send real photos and a voice note on WhatsApp?`)}`;
 
   const [messages, setMessages] = useState([
     {
@@ -92,22 +96,6 @@ export default function PayAINegotiationModal({
       clearInterval(interval);
     };
   }, [isOpen, productId]);
-
-  const handlePlayVoiceNote = (transcriptText) => {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(transcriptText);
-      utter.rate = 1.02;
-      utter.onstart = () => setIsPlayingVoiceNote(true);
-      utter.onend = () => setIsPlayingVoiceNote(false);
-      utter.onerror = () => setIsPlayingVoiceNote(false);
-      window.speechSynthesis.speak(utter);
-    } else {
-      setIsPlayingVoiceNote(true);
-      toast.success('Playing Seller Warehouse Voice Note (0:14)...');
-      setTimeout(() => setIsPlayingVoiceNote(false), 4000);
-    }
-  };
 
   const sendNegotiationTurn = async ({ messageText, offerAmountNGN, actionType = null, nextQuantity = quantity }) => {
     if (isSubmitting) return;
@@ -554,29 +542,23 @@ export default function PayAINegotiationModal({
                         </div>
 
                         {msg.warehouseInspection.voiceNote && (
-                          <div className="p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <button
-                                type="button"
-                                onClick={() => handlePlayVoiceNote(msg.warehouseInspection.voiceNote.transcript)}
-                                className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
-                              >
-                                <Volume2 size={12} className={isPlayingVoiceNote ? 'animate-bounce' : ''} />
-                                <span>{isPlayingVoiceNote ? 'Playing...' : 'Play Voice Note'}</span>
-                              </button>
-                              <div className="flex items-end gap-0.5 h-4">
-                                {(msg.warehouseInspection.voiceNote.waveformBars || []).map((h, bIdx) => (
-                                  <span
-                                    key={bIdx}
-                                    style={{ height: `${Math.max(25, h)}%` }}
-                                    className={`w-1 rounded-full ${isPlayingVoiceNote ? 'bg-indigo-500 animate-pulse' : 'bg-indigo-400/70'}`}
-                                  />
-                                ))}
-                              </div>
+                          <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex flex-col gap-1.5">
+                            <div className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300 font-bold text-xs">
+                              <MessageCircle size={14} />
+                              <span>Real Seller Voice Note & Inspection</span>
                             </div>
-                            <span className="text-[10px] font-mono font-bold text-indigo-600 shrink-0">
-                              {msg.warehouseInspection.voiceNote.duration}
-                            </span>
+                            <p className="text-[10px] text-slate-600 dark:text-zinc-400">
+                              "{msg.warehouseInspection.voiceNote.transcript}"
+                            </p>
+                            <a
+                              href={waUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-all"
+                            >
+                              <MessageCircle size={12} />
+                              <span>Chat on WhatsApp for Live Voice Note</span>
+                            </a>
                           </div>
                         )}
                       </div>

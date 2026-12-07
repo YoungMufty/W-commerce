@@ -1,5 +1,6 @@
 const prisma = require('../utils/prismaClient');
 const logger = require('../utils/logger');
+const { findActiveCampaignPromo } = require('../utils/storeCampaignPromoHelper');
 
 /**
  * Validates cart, applies promos, calculates taxes, decrements stock, and creates Parent/Child orders.
@@ -154,6 +155,24 @@ exports.processCheckout = async ({
                     }
                     appliedPromo = promo;
                 }
+            }
+        } else if (!promo) {
+            const campaignMatch = await findActiveCampaignPromo({
+                code: promoCodeStr,
+                sellerIds: Array.from(sellerIds),
+                productIds: orderItemsData.map((it) => it.productId),
+            });
+            if (campaignMatch?.promo) {
+                const cp = campaignMatch.promo;
+                const applicableSubtotal = cp.sellerId && sellerSubtotals[cp.sellerId] ? sellerSubtotals[cp.sellerId] : subtotal;
+                if (cp.discountType === 'FREE_DELIVERY') {
+                    discount += isConsolidated ? 25.00 : directShippingCost;
+                } else if (cp.discountType === 'PERCENTAGE') {
+                    discount += applicableSubtotal * (Number(cp.discountValue) / 100);
+                } else {
+                    discount += Math.min(Number(cp.discountValue), applicableSubtotal);
+                }
+                appliedPromo = cp;
             }
         }
     }

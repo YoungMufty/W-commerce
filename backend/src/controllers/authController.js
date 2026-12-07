@@ -6,6 +6,7 @@ const smsService = require('../services/smsService');
 const logger = require('../utils/logger');
 const { getJwtSecret } = require('../utils/jwtSecret');
 const kycService = require('../services/kycService');
+const { getSellerSubscriptionStatus } = require('../utils/sellerPlanStatus');
 
 const prisma = require('../utils/prismaClient');
 
@@ -221,6 +222,7 @@ exports.login = async (req, res) => {
 
         logger.info(`User logged in: ${email}`);
 
+        const planStatus = getSellerSubscriptionStatus(user);
         res.status(200).json({
             success: true,
             token, // Required for mobile Capacitor and certain frontend Socket.io plugins
@@ -232,9 +234,11 @@ exports.login = async (req, res) => {
                 phone: user.phone,
                 isVerified: user.isVerified,
                 avatarUrl: user.avatarUrl,
-                subscriptionTier: user.subscriptionTier,
-                hasPaidAccess: user.hasPaidAccess,
-                accessExpiry: user.accessExpiry
+                subscriptionTier: planStatus.subscriptionTier,
+                hasPaidAccess: planStatus.hasPaidAccess,
+                accessExpiry: user.accessExpiry,
+                planExpired: String(user.role || '').toUpperCase() === 'SELLER' ? planStatus.isExpired : false,
+                planStatus
             }
         });
 
@@ -935,6 +939,7 @@ exports.getMe = async (req, res) => {
         const user = req.user;
         if (!user) return res.status(401).json({ success: false, message: 'Not authorized' });
         const token = req.cookies?.token || (req.headers?.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null);
+        const planStatus = getSellerSubscriptionStatus(user);
         res.json({
             success: true,
             token,
@@ -946,9 +951,11 @@ exports.getMe = async (req, res) => {
                 phone: user.phone,
                 isVerified: user.isVerified,
                 avatarUrl: user.avatarUrl,
-                subscriptionTier: user.subscriptionTier,
-                hasPaidAccess: user.hasPaidAccess,
-                accessExpiry: user.accessExpiry
+                subscriptionTier: planStatus.subscriptionTier,
+                hasPaidAccess: planStatus.hasPaidAccess,
+                accessExpiry: user.accessExpiry,
+                planExpired: String(user.role || '').toUpperCase() === 'SELLER' ? planStatus.isExpired : false,
+                planStatus
             }
         });
     } catch (error) {

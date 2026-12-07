@@ -6,11 +6,10 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiClient as axios } from '../utils/apiClient';
 import { Sparkles, Menu, Search, Filter } from 'lucide-react';
 import { useCartStore } from '../store/cartStore';
+import { useAuthStore } from '../store/authStore';
+import { isSellerUser } from '../utils/sellerAccess';
 import { celebrate } from '../components/visual/CelebrationController';
 import toast from 'react-hot-toast';
-
-import FeedSidebar from '../components/feed/FeedSidebar';
-import FeedCard from '../components/feed/FeedCard';
 import FeedImmersiveViewer from '../components/feed/FeedImmersiveViewer';
 import { WFetchingAnimation } from '../components/motion/WFetchingAnimation';
 import { WEmptyState } from '../components/motion/WEmptyState';
@@ -21,17 +20,36 @@ class FeedItemBoundary extends React.Component {
     super(props);
     this.state = { hasError: false };
   }
-  static getDerivedStateFromError(error) {
+  static getDerivedStateFromError() {
     return { hasError: true };
   }
-  componentDidCatch(error, errorInfo) {
-    // console.error('Feed item crashed:', error, errorInfo);
+  componentDidCatch() {
+    // Error captured by boundary
   }
   render() {
-    if (this.state.hasError) return null;
+    if (this.state.hasError) {
+      if (this.props.fallback) {
+        return this.props.fallback(() => this.setState({ hasError: false }));
+      }
+      return null;
+    }
     return this.props.children;
   }
 }
+
+const sanitizeText = (str = '') => String(str)
+  .replace(/\uFFFD/g, '™')
+  .replace(/â„¢/g, '™')
+  .replace(/Â®/g, '®')
+  .replace(/\s+\d{11,}$/g, '')
+  .trim();
+
+const isNoiseDrop = (p) => {
+  const title = (p?.title || p?.name || '').toLowerCase();
+  const storeName = (p?.store?.storeName || p?.seller || '').toLowerCase();
+  const rawImg = p?.images?.[0]?.url || p?.images?.[0] || p?.imageUrl || p?.image || '';
+  return !title || title.includes('test low stock') || title.includes('strict policy') || storeName.includes('strict policy') || storeName.includes('no returns') || !rawImg || String(rawImg).startsWith('data:image/svg+xml');
+};
 
 const optimizeImageUrl = (url) => {
   if (!url || typeof url !== 'string') return url;
@@ -80,6 +98,9 @@ const Feed = () => {
   }, [localSearch, searchParams, searchQuery, setSearchParams]);
 
   const addToCart = useCartStore(state => state.addToCart);
+  const authUser = useAuthStore(state => state.user);
+  const isAuthenticated = useAuthStore(state => state.isAuthenticated);
+  const isSeller = isAuthenticated && isSellerUser(authUser);
 
   // ── Fetch real products from backend ──────────────────────────────────────
   useEffect(() => {
@@ -87,7 +108,7 @@ const Feed = () => {
       setLoading(true);
       try {
         if (effectiveCategory === 'promotions') {
-          const res = await axios.get('/api/v1/flash-deals/active');
+          const res = await axios.get('/api/v1/flash-deals/active', { timeout: 5000 });
           if (res.data.success && res.data.flashDeals?.length > 0) {
             const mapped = res.data.flashDeals.map(deal => {
               const product = deal.product || {};
@@ -149,9 +170,9 @@ const Feed = () => {
 
         const requests = [];
         const requestTypes = [];
-        if (endpointFeed) { requests.push(axios.get(endpointFeed)); requestTypes.push('feed'); }
-        if (endpointTrend) { requests.push(axios.get(endpointTrend)); requestTypes.push('trend'); }
-        if (endpointAll) { requests.push(axios.get(endpointAll)); requestTypes.push('all'); }
+        if (endpointFeed) { requests.push(axios.get(endpointFeed, { timeout: 5000 })); requestTypes.push('feed'); }
+        if (endpointTrend) { requests.push(axios.get(endpointTrend, { timeout: 5000 })); requestTypes.push('trend'); }
+        if (endpointAll) { requests.push(axios.get(endpointAll, { timeout: 5000 })); requestTypes.push('all'); }
 
         const results = await Promise.allSettled(requests);
         
@@ -207,20 +228,25 @@ const Feed = () => {
         }
 
         if (products.length > 0) {
-          // Map real products to feed post shape
-          const mapped = products.map(product => {
+          // Filter out dead/test products & sanitize UTF-8 glyphs
+          const cleanProducts = products.filter(p => !isNoiseDrop(p));
+          const sourceList = cleanProducts.length > 0 ? cleanProducts : products;
+          const mapped = sourceList.map(product => {
             const primaryImg = product.images?.[0]?.url || (typeof product.images?.[0] === 'string' ? product.images[0] : null) || product.imageUrl || PLACEHOLDER_IMAGE;
+            const cleanTitle = sanitizeText(product.title || product.name || 'Curated Drop');
+            const cleanSeller = sanitizeText(product.store?.storeName || 'Verified Seller');
+            const cleanDesc = sanitizeText(product.description?.slice(0, 110) || `${cleanTitle} — Curated quality, verified merchant`);
             return {
               id:              product.id || product._id,
               sellerId:        product.store?.sellerId || product.sellerId,
               storeSlug:       product.store?.portfolioSlug,
               storeId:         product.store?.id,
-              seller:          product.store?.storeName || 'Verified Seller',
-              avatar:          (product.store?.storeName || 'V')[0].toUpperCase(),
+              seller:          cleanSeller,
+              avatar:          (cleanSeller || 'V')[0].toUpperCase(),
               time:            product.isFlashSale ? '🔥 Flash Deal' : 'Just Dropped',
-              text:            product.description?.slice(0, 110) || `${product.title} — Premium quality, limited stock!`,
+              text:            cleanDesc,
               image:           optimizeImageUrl(primaryImg),
-              promoTitle:      product.isFlashSale ? `🔥 FLASH SALE: ${product.title}` : null,
+              promoTitle:      product.isFlashSale ? `🔥 FLASH SALE: ${cleanTitle}` : null,
               promoType:       product.isFlashSale ? 'FLASH_DEAL' : null,
               isFlashSale:     !!product.isFlashSale,
               discount:        product.discount || product.discountPercentage || 0,
@@ -260,6 +286,10 @@ const Feed = () => {
   }, [searchQuery, effectiveCategory]);
 
   const handleAddToCart = async (product, e) => {
+    if (isSeller) {
+      toast.error('Seller accounts cannot shop or add items to cart.', { id: 'seller-shop-block' });
+      return;
+    }
     if (!product?.id) return;
     try {
       await addToCart(product.id, 1);
@@ -280,8 +310,23 @@ const Feed = () => {
     }
   };
 
+  const renderFeedFallback = (retry) => (
+    <div className="w-full h-full flex justify-center items-center bg-[var(--bg-primary)] p-6">
+      <WEmptyState
+        icon={Sparkles}
+        title="Feed Interrupted"
+        message="We hit a snag loading this drop. Tap below to reload curated drops."
+        actionLabel="Reload Feed"
+        onAction={() => {
+          setPosts(CURATED_STARTER_DROPS);
+          retry();
+        }}
+      />
+    </div>
+  );
+
   return (
-    <div className="w-full h-[calc(100vh-64px)] bg-[var(--bg-primary)] overflow-hidden relative">
+    <div className="w-full h-[calc(100vh-64px)] h-[calc(100dvh-64px)] bg-[var(--bg-primary)] overflow-hidden relative">
       {/* TikTok-style Categories Bar */}
       <div className="absolute top-0 left-0 right-0 z-[50] flex justify-center items-center pt-3 sm:pt-4 pb-8 sm:pb-10 pointer-events-none lg:pl-[300px] gap-2 sm:gap-3 px-2 sm:px-4 bg-gradient-to-b from-black/60 via-black/20 to-transparent">
          {/* Promotion Button */}
@@ -296,7 +341,7 @@ const Feed = () => {
             </button>
          </div>
 
-         <div className="flex gap-1.5 sm:gap-2 pointer-events-auto max-w-full overflow-x-auto hide-scrollbar px-2 sm:px-3 py-1 sm:py-1.5 items-center bg-black/30 dark:bg-black/40 backdrop-blur-xl rounded-full border border-white/20 shadow-2xl">
+         <div className="flex flex-1 min-w-0 max-w-md gap-1 sm:gap-2 pointer-events-auto overflow-x-auto hide-scrollbar px-1.5 sm:px-3 py-1 sm:py-1.5 items-center bg-black/45 backdrop-blur-xl rounded-full border border-white/15 shadow-2xl">
             {['For You', 'Trending', 'Fashion', 'Electronics', 'Food'].map(cat => {
               const catKey = cat.toLowerCase().replace(' ', '');
               const isActive = effectiveCategory === catKey || (effectiveCategory === '' && catKey === 'foryou');
@@ -310,7 +355,7 @@ const Feed = () => {
                     else newParams.set('category', catKey);
                     setSearchParams(newParams);
                   }}
-                  className={`text-xs md:text-sm font-black px-3 sm:px-3.5 py-1 sm:py-1.5 rounded-full transition-all whitespace-nowrap ${isActive ? 'bg-white text-black shadow-md scale-105' : 'text-white/80 hover:text-white hover:bg-white/10'}`}
+                  className={`text-[11px] sm:text-xs md:text-sm font-bold px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-full transition-all whitespace-nowrap shrink-0 cursor-pointer ${isActive ? 'bg-white text-black shadow-md' : 'text-white/80 hover:text-white hover:bg-white/10'}`}
                >
                  {cat}
                </button>
@@ -320,7 +365,7 @@ const Feed = () => {
 
          {/* Search Button */}
          <div className="pointer-events-auto shrink-0 relative z-50">
-            <button onClick={() => { setShowSearch(!showSearch); setShowFilter(false); }} className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-black/30 dark:bg-black/40 backdrop-blur-xl flex items-center justify-center text-white hover:bg-black/50 transition-colors border border-white/20 shadow-xl">
+            <button onClick={() => { setShowSearch(!showSearch); setShowFilter(false); }} className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-black/30 dark:bg-black/40 backdrop-blur-xl flex items-center justify-center text-white hover:bg-black/50 transition-colors border border-white/20 shadow-xl" aria-label="Search drops" title="Search drops">
               <Search size={18} strokeWidth={2.5} />
             </button>
             <AnimatePresence>
@@ -357,22 +402,26 @@ const Feed = () => {
             />
           </div>
         ) : (
+          <FeedItemBoundary fallback={renderFeedFallback}>
+            <FeedImmersiveViewer 
+              posts={CURATED_STARTER_DROPS}
+              initialIndex={0}
+              onClose={() => {}} 
+              onAddToCart={handleAddToCart}
+              asMainFeed={true}
+            />
+          </FeedItemBoundary>
+        )
+      ) : (
+        <FeedItemBoundary fallback={renderFeedFallback}>
           <FeedImmersiveViewer 
-            posts={CURATED_STARTER_DROPS}
+            posts={posts}
             initialIndex={0}
             onClose={() => {}} 
             onAddToCart={handleAddToCart}
             asMainFeed={true}
           />
-        )
-      ) : (
-        <FeedImmersiveViewer 
-          posts={posts}
-          initialIndex={0}
-          onClose={() => {}} 
-          onAddToCart={handleAddToCart}
-          asMainFeed={true}
-        />
+        </FeedItemBoundary>
       )}
       
       {/* Glowing Black Gradient at the bottom */}

@@ -52,6 +52,132 @@ export const EXTERNAL_BANNER_SITES = [
 export const FREE_BANNERS = [
   // ── FOOD & DINING ──────────────────────────────────────────
   {
+    id: 'food-custom-super-burger',
+    category: 'food',
+    title: 'Super Delicious Burger — Limited Offer 50% OFF',
+    tags: ['Burgers', 'Fast Food'],
+    badge: '50% OFF',
+    url: '/banners/graphic/food-9.jpg',
+    alt: 'Super Delicious Burger Limited Offer 50% OFF'
+  },
+  {
+    id: 'food-custom-best-burger',
+    category: 'food',
+    title: 'Best Burger In Town — Best Seller Special',
+    tags: ['Burgers', 'Fast Food'],
+    badge: 'Best Seller',
+    url: '/banners/graphic/food-10.jpg',
+    alt: 'Best Burger In Town 50% Off Discount'
+  },
+  {
+    id: 'food-custom-hot-burger-deal',
+    category: 'food',
+    title: 'Hot & Delicious Burger — Today’s Best Deal',
+    tags: ['Burgers', 'Fast Food'],
+    badge: '50% OFF',
+    url: '/banners/graphic/food-11.jpg',
+    alt: 'Hot and Delicious Burger in the town'
+  },
+  {
+    id: 'food-custom-fast-food-fiesta',
+    category: 'food',
+    title: 'Fast Food Fiesta — Sauced Up Goodness',
+    tags: ['Fast Food', 'Burgers'],
+    badge: 'Hot Deal',
+    url: '/banners/graphic/food-12.jpg',
+    alt: 'Fast Food Sauced up Goodness'
+  },
+  {
+    id: 'food-custom-spicy-burger-247',
+    category: 'food',
+    title: 'Spicy Burger Express — 24/7 Home Delivery',
+    tags: ['Burgers', 'Fast Food'],
+    badge: '24/7 Delivery',
+    url: '/banners/graphic/food-13.jpg',
+    alt: 'Spicy Burger 24/7 Home Delivery'
+  },
+  {
+    id: 'food-custom-spicy-tasty-50',
+    category: 'food',
+    title: 'Spicy & Tasty Burger — Grab Yours Now 50% OFF',
+    tags: ['Burgers', 'Fast Food'],
+    badge: '50% OFF',
+    url: '/banners/graphic/food-14.jpg',
+    alt: 'Spicy and Tasty Burger Grab Yours Now'
+  },
+  {
+    id: 'food-custom-tasty-burger-egg',
+    category: 'food',
+    title: 'Fast Food Tasty Burger — Sunny Egg & Melted Cheese',
+    tags: ['Burgers', 'Fast Food'],
+    badge: '10% OFF',
+    url: '/banners/graphic/food-15.jpg',
+    alt: 'Fast Food Tasty Burger with Sunny Egg'
+  },
+  {
+    id: 'food-custom-artisan-burger-board',
+    category: 'food',
+    title: 'Artisan Burger Board — Splash of Flavor',
+    tags: ['Burgers', 'Fast Food'],
+    badge: 'Best Seller',
+    url: '/banners/graphic/food-16.jpg',
+    alt: 'Artisan Tasty Burger Cutting Board'
+  },
+  {
+    id: 'food-smash-supreme',
+    category: 'food',
+    title: 'Smash Burger Supreme — Double Cheddar Meltdown',
+    tags: ['Burgers', 'Fast Food'],
+    badge: 'BUY 1 GET 1',
+    url: '/banners/graphic/food-17.jpg',
+    alt: 'Smash Burger Supreme Double Cheddar'
+  },
+  {
+    id: 'food-crispy-chicken-tower',
+    category: 'food',
+    title: 'Crispy Chicken Tower — Extra Crunchy & Spicy',
+    tags: ['Burgers', 'Fast Food'],
+    badge: 'Hot Deal',
+    url: '/banners/graphic/food-18.jpg',
+    alt: 'Crispy Fried Chicken Burger Tower'
+  },
+  {
+    id: 'food-texas-bbq-smokehouse',
+    category: 'food',
+    title: 'Texas Smokehouse BBQ — Low & Slow Wood Fired',
+    tags: ['BBQ', 'Burgers'],
+    badge: 'Save 40%',
+    url: '/banners/graphic/food-19.jpg',
+    alt: 'Texas Smokehouse BBQ Burger'
+  },
+  {
+    id: 'food-loaded-cheeseburger-combo',
+    category: 'food',
+    title: 'Loaded Cheeseburger Combo — Giant Fries & Shake',
+    tags: ['Burgers', 'Fast Food'],
+    badge: 'Combo Deal',
+    url: '/banners/graphic/food-20.jpg',
+    alt: 'Loaded Cheeseburger and French Fries Combo'
+  },
+  {
+    id: 'food-midnight-cravings',
+    category: 'food',
+    title: 'Midnight Cravings Burger — Late Night Delivery',
+    tags: ['Burgers', 'Fast Food'],
+    badge: '24/7 Delivery',
+    url: '/banners/graphic/food-21.jpg',
+    alt: 'Midnight Late Night Gourmet Burger'
+  },
+  {
+    id: 'food-avocado-bacon-grill',
+    category: 'food',
+    title: 'Avocado & Bacon Grill — Fresh & Gourmet',
+    tags: ['Burgers', 'Fast Food'],
+    badge: 'Chef Special',
+    url: '/banners/graphic/food-22.jpg',
+    alt: 'Avocado and Bacon Gourmet Burger'
+  },
+  {
     id: 'food-burger-deluxe',
     category: 'food',
     title: 'Super Food Menu — Gourmet Burger Combo',

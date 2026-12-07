@@ -4,6 +4,7 @@ const logger = require('../utils/logger');
 const { getJwtSecret } = require('../utils/jwtSecret');
 const sellerExternalSiteService = require('../services/payai/sellerExternalSiteService');
 const { findStarterSeller, getStarterStoreResponse, getStarterSellerProfileResponse } = require('../data/starterSellers');
+const { getSellerSubscriptionStatus, activeSellerUserWhere, SELLER_MONTHLY_PRICE_NGN } = require('../utils/sellerPlanStatus');
 // Private: Update Store Portfolio & Bank Details (used by userRoutes /store-update)
 exports.updateStore = async (req, res) => {
     try {
@@ -88,7 +89,10 @@ exports.getSellerProfile = async (req, res) => {
         }
 
         if (!store) {
-            const fallbackStarter = getStarterStoreResponse(slug);
+            const fallbackStarter = getStarterStoreResponse(slug) || 
+                                 getStarterStoreResponse(normalizedSlug) || 
+                                 getStarterStoreResponse(withS) || 
+                                 getStarterStoreResponse(withoutS);
             if (fallbackStarter) {
                 return res.json(fallbackStarter);
             }
@@ -109,11 +113,6 @@ exports.getStoreDetailsById = async (req, res) => {
         const { id } = req.query;
         if (!id) return res.status(400).json({ success: false, message: 'ID required' });
 
-        const starterStore = getStarterStoreResponse(id);
-        if (starterStore) {
-            return res.json({ success: true, store: starterStore.data.store });
-        }
-
         let store = null;
         try {
             store = await prisma.store.findUnique({
@@ -122,13 +121,17 @@ exports.getStoreDetailsById = async (req, res) => {
             });
         } catch (dbErr) {
             logger.warn(`getStoreDetailsById DB warning for ID "${id}": ${dbErr.message}`);
+            const fallbackStarter = getStarterStoreResponse(id);
+            if (fallbackStarter) {
+                return res.json({ success: true, store: fallbackStarter.data.store });
+            }
             return res.status(404).json({ success: false, message: 'Store not found' });
         }
 
         if (!store) {
-            const fallbackStarter = getStarterStoreResponse(slug);
+            const fallbackStarter = getStarterStoreResponse(id);
             if (fallbackStarter) {
-                return res.json(fallbackStarter);
+                return res.json({ success: true, store: fallbackStarter.data.store });
             }
             return res.status(404).json({ success: false, message: 'Store not found' });
         }
@@ -151,12 +154,6 @@ exports.getStoreById = async (req, res) => {
             return res.status(400).json({ success: false, message: 'Store ID is required' });
         }
 
-        // 1. Check starter stores first
-        const starterStore = getStarterStoreResponse(storeId);
-        if (starterStore) {
-            return res.status(200).json({ success: true, store: starterStore.data.store });
-        }
-
         let store = null;
         try {
             store = await prisma.store.findFirst({
@@ -167,10 +164,24 @@ exports.getStoreById = async (req, res) => {
                     ]
                 },
                 include: {
-                    user: { select: { id: true, fullName: true, isVerified: true, avatarUrl: true } },
+                    user: {
+                        select: {
+                            id: true,
+                            fullName: true,
+                            isVerified: true,
+                            avatarUrl: true,
+                            role: true,
+                            hasPaidAccess: true,
+                            subscriptionTier: true,
+                            accessExpiry: true,
+                            isTrialActive: true,
+                            trialStatus: true,
+                            trialEndDate: true
+                        }
+                    },
                     products: {
                         where: { isArchived: false },
-                        take: 20,
+                        take: 50,
                         include: { images: true }
                     }
                 }
@@ -192,6 +203,20 @@ exports.getStoreById = async (req, res) => {
             return res.status(404).json({ success: false, message: 'Store not found' });
         }
 
+        const planStatus = getSellerSubscriptionStatus(store.user);
+        if (!planStatus.isActive && String(req.user?.role || '').toUpperCase() !== 'ADMIN') {
+            return res.status(403).json({
+                success: false,
+                code: 'STORE_SUBSCRIPTION_EXPIRED',
+                planExpired: true,
+                isOwner: Boolean(req.user && req.user.id === store.sellerId),
+                storeName: store.storeName,
+                monthlyPriceNgn: SELLER_MONTHLY_PRICE_NGN,
+                accessExpiry: planStatus.accessExpiry,
+                message: 'This store is blocked because its ₦500/month merchant subscription has expired.'
+            });
+        }
+
         return res.status(200).json({ success: true, store });
     } catch (error) {
         logger.error(`Get store by ID error: ${error.message}`);
@@ -208,10 +233,8 @@ exports.getVerifiedStores = async (req, res) => {
     try {
         const stores = await prisma.store.findMany({
             where: {
-                OR: [
-                    { approvalStatus: 'APPROVED' },
-                    { approvalStatus: 'APPROVED' }
-                ]
+                approvalStatus: 'APPROVED',
+                user: activeSellerUserWhere()
             },
             select: {
                 id: true,
@@ -240,7 +263,7 @@ exports.getVerifiedStores = async (req, res) => {
 exports.getPublicStores = async (req, res) => {
     try {
         const stores = await prisma.store.findMany({
-            where: { approvalStatus: 'APPROVED' },
+            where: { approvalStatus: 'APPROVED', user: activeSellerUserWhere() },
             select: {
                 id: true,
                 sellerId: true,
@@ -272,7 +295,7 @@ exports.searchStores = async (req, res) => {
         const { search, category, verifiedOnly, sort, page = 1, limit = 12 } = req.query;
         const skip = (Number(page) - 1) * Number(limit);
 
-        const where = { approvalStatus: 'APPROVED' };
+        const where = { approvalStatus: 'APPROVED', user: activeSellerUserWhere() };
         if (verifiedOnly === 'true') {
             where.isVerified = true;
         }
@@ -958,15 +981,12 @@ module.exports.getStoreBySlug = async (req, res) => {
     try {
         const { slug } = req.params;
         if (!slug) return res.status(400).json({ success: false, message: 'Slug is required' });
-        const normalizedSlug = String(slug).toLowerCase();
-
-        // 1. Check curated/mock starter stores first
-        const starterStore = getStarterStoreResponse(slug);
-        if (starterStore) {
-            return res.json(starterStore);
-        }
+        const normalizedSlug = String(slug).toLowerCase().trim();
+        const cleanSlug = normalizedSlug.replace(/[^a-z0-9]/g, '');
+        const withS = normalizedSlug.replace(/-shop$/, '-s-shop');
+        const withoutS = normalizedSlug.replace(/-s-shop$/, '-shop');
         
-        // Find store by portfolioSlug, or by ID as fallback
+        // Find store in database by portfolioSlug, or by ID as fallback
         let store = null;
         try {
             store = await prisma.store.findFirst({
@@ -974,6 +994,8 @@ module.exports.getStoreBySlug = async (req, res) => {
                     OR: [
                         { portfolioSlug: slug },
                         { portfolioSlug: normalizedSlug },
+                        { portfolioSlug: withS },
+                        { portfolioSlug: withoutS },
                         { id: slug }
                     ]
                 },
@@ -984,66 +1006,81 @@ module.exports.getStoreBySlug = async (req, res) => {
                             fullName: true, 
                             avatarUrl: true, 
                             isVerified: true, 
+                            role: true,
                             subscriptionTier: true,
+                            hasPaidAccess: true,
+                            accessExpiry: true,
+                            isTrialActive: true,
+                            trialStatus: true,
+                            trialEndDate: true,
                             _count: { select: { sellerFollowers: true } }
                         } 
                     },
-                    products: { take: 10, orderBy: { soldCount: 'desc' }, include: { images: true } },
+                    products: {
+                        where: { isArchived: false },
+                        orderBy: [
+                            { soldCount: 'desc' },
+                            { createdAt: 'desc' }
+                        ],
+                        include: { images: true }
+                    },
                     _count: { select: { products: true, Conversation: true } }
                 }
             });
         } catch (dbQueryErr) {
             logger.warn(`getStoreBySlug DB lookup error for "${slug}": ${dbQueryErr.message}`);
-            const fallbackStarter = getStarterStoreResponse(slug);
+            const fallbackStarter = getStarterStoreResponse(slug) || getStarterStoreResponse(normalizedSlug);
             if (fallbackStarter) {
                 return res.json(fallbackStarter);
             }
             return res.status(404).json({ success: false, message: 'Store not found' });
         }
 
-        // BUG-SELLER-02: Was doing prisma.store.findMany() (full table scan) as a fallback.
-        // Replaced with a targeted case-insensitive search on storeName only.
+        // Fast fallback search across approved stores by slug or storeName
         if (!store) {
-            const decodedSlug = decodeURIComponent(slug).toLowerCase();
-            const sluggifiedParam = decodedSlug.replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-
-            // Search by storeName that would produce the same slug, without loading all stores
-            const candidates = await prisma.store.findMany({
-                where: {
-                    storeName: { contains: decodedSlug.replace(/-/g, ' ') }
-                },
-                include: {
-                    user: { 
-                        select: { 
-                            id: true, fullName: true, avatarUrl: true, isVerified: true, 
-                            subscriptionTier: true, _count: { select: { sellerFollowers: true } }
-                        } 
+            try {
+                const candidates = await prisma.store.findMany({
+                    where: { approvalStatus: 'APPROVED' },
+                    include: {
+                        user: { 
+                            select: { 
+                                id: true, fullName: true, avatarUrl: true, isVerified: true, role: true,
+                                subscriptionTier: true, hasPaidAccess: true, accessExpiry: true,
+                                isTrialActive: true, trialStatus: true, trialEndDate: true,
+                                _count: { select: { sellerFollowers: true } }
+                            } 
+                        },
+                        products: {
+                            where: { isArchived: false },
+                            orderBy: [
+                                { soldCount: 'desc' },
+                                { createdAt: 'desc' }
+                            ],
+                            include: { images: true }
+                        },
+                        _count: { select: { products: true, Conversation: true } }
                     },
-                    products: { take: 10, orderBy: { soldCount: 'desc' }, include: { images: true } },
-                    _count: { select: { products: true, Conversation: true } }
-                },
-                take: 10 // safety cap
-            });
+                    take: 30
+                });
 
-            store = candidates.find(s => {
-                const generatedSlug = s.storeName
-                    ? s.storeName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
-                    : '';
-                return (
-                    (s.portfolioSlug && s.portfolioSlug.toLowerCase() === normalizedSlug) ||
-                    generatedSlug === normalizedSlug ||
-                    generatedSlug === sluggifiedParam
-                );
-            }) || null;
+                store = candidates.find(s => {
+                    const sSlug = (s.portfolioSlug || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                    const sName = (s.storeName || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                    return sSlug === cleanSlug || sName === cleanSlug || 
+                           (cleanSlug.length > 5 && (sSlug.includes(cleanSlug) || cleanSlug.includes(sSlug)));
+                }) || null;
 
-            // Auto-fix the slug if found
-            if (store) {
-                await prisma.store.update({ where: { id: store.id }, data: { portfolioSlug: sluggifiedParam || normalizedSlug } });
+                // Auto-sync the slug if found
+                if (store && !store.portfolioSlug) {
+                    await prisma.store.update({ where: { id: store.id }, data: { portfolioSlug: normalizedSlug } }).catch(() => {});
+                }
+            } catch (fallbackErr) {
+                logger.warn(`Fuzzy store search error: ${fallbackErr.message}`);
             }
         }
 
         // Support External / Connected Store Portfolio Showcases (e.g. Gymshark, AliExpress, Amazon)
-        if (!store) {
+        if (!store && (req.query.linkId || slug.startsWith('link-') || slug.includes('gymshark') || slug.includes('aliexpress') || slug.includes('amazon'))) {
             try {
                 const discoverable = await sellerExternalSiteService.getDiscoverableExternalStores();
                 const targetLink = req.query.linkId;
@@ -1190,7 +1227,10 @@ module.exports.getStoreBySlug = async (req, res) => {
         }
 
         if (!store) {
-            const fallbackStarter = getStarterStoreResponse(slug);
+            const fallbackStarter = getStarterStoreResponse(slug) || 
+                                 getStarterStoreResponse(normalizedSlug) || 
+                                 getStarterStoreResponse(withS) || 
+                                 getStarterStoreResponse(withoutS);
             if (fallbackStarter) {
                 return res.json(fallbackStarter);
             }
@@ -1200,6 +1240,21 @@ module.exports.getStoreBySlug = async (req, res) => {
         // Unapproved stores are only visible to their owner and admins
         if (store.approvalStatus !== 'APPROVED' && !(req.user && (req.user.role === 'ADMIN' || req.user.id === store.sellerId))) {
             return res.status(404).json({ success: false, message: 'Store not found' });
+        }
+
+        // Subscription expiry block: store cannot be accessed if the seller's ₦500/month plan has expired
+        const ownerPlanStatus = getSellerSubscriptionStatus(store.user);
+        if (!ownerPlanStatus.isActive && String(req.user?.role || '').toUpperCase() !== 'ADMIN') {
+            return res.status(403).json({
+                success: false,
+                code: 'STORE_SUBSCRIPTION_EXPIRED',
+                planExpired: true,
+                isOwner: Boolean(req.user && req.user.id === store.sellerId),
+                storeName: store.storeName,
+                monthlyPriceNgn: SELLER_MONTHLY_PRICE_NGN,
+                accessExpiry: ownerPlanStatus.accessExpiry,
+                message: 'This store is blocked because the seller’s ₦500/month subscription has expired.'
+            });
         }
 
         // Log Engagement Event
@@ -1290,7 +1345,21 @@ module.exports.getStoreBySlug = async (req, res) => {
                 reviews: store.totalReviews,
                 banningRate: store.banningRate ?? 0
             },
-            products: store.products,
+            products: (store.products || []).map(p => ({
+                id: p.id,
+                title: p.title,
+                name: p.title,
+                price: Number(p.price) || 0,
+                description: p.description || '',
+                category: p.category || 'General',
+                subCategory: p.subCategory || null,
+                stock: p.stock ?? 50,
+                inStock: (p.stock === null || p.stock === undefined || p.stock > 0),
+                rating: p.rating || 5.0,
+                soldCount: p.soldCount || 0,
+                images: p.images && p.images.length > 0 ? p.images : (p.imageUrl ? [{ url: p.imageUrl }] : []),
+                imageUrl: p.images?.[0]?.url || p.imageUrl || null
+            })),
             posts: posts,
             brandConfig: store.portfolioConfig ? JSON.parse(store.portfolioConfig) : {},
             portfolio: {
@@ -1384,37 +1453,227 @@ module.exports.applyStoreTheme = async (req, res) => {
 module.exports.getBankDetailsBySellerName = async (req, res) => {
     try {
         const { sellerName } = req.params;
-        const store = await prisma.store.findFirst({
-            where: { storeName: sellerName }
+        const decoded = String(sellerName || '').trim();
+        let store = await prisma.store.findFirst({
+            where: {
+                OR: [
+                    { storeName: decoded },
+                    { portfolioSlug: decoded },
+                    { id: decoded }
+                ]
+            }
         });
-        
+
+        if (!store && decoded) {
+            // Case-insensitive fallback scan for SQLite
+            const allStores = await prisma.store.findMany({
+                select: {
+                    id: true,
+                    storeName: true,
+                    portfolioSlug: true,
+                    bankName: true,
+                    accountNumber: true,
+                    accountName: true,
+                    portfolioConfig: true
+                }
+            });
+            const lower = decoded.toLowerCase();
+            store = allStores.find(
+                (s) =>
+                    String(s.storeName || '').toLowerCase() === lower ||
+                    String(s.portfolioSlug || '').toLowerCase() === lower
+            ) || null;
+        }
+
         if (!store) {
             return res.status(404).json({ success: false, message: 'Store not found' });
         }
-        
+
         let routingNumber = null;
         let bankCountry = null;
+        let configBankName = null;
+        let configAccountNumber = null;
+        let configAccountName = null;
+        let rawBankAccounts = [];
+        let paymentGatewayType = 'DIRECT_BANK';
+        let paymentMethods = {
+            directBank: true,
+            fintechTransfer: true,
+            cod: true,
+            whatsappPay: true
+        };
+
         if (store.portfolioConfig) {
             try {
                 const parsed = typeof store.portfolioConfig === 'string' ? JSON.parse(store.portfolioConfig) : store.portfolioConfig;
                 routingNumber = parsed.routingNumber || null;
                 bankCountry = parsed.bankCountry || null;
+                configBankName = parsed.bankName || null;
+                configAccountNumber = parsed.accountNumber || null;
+                configAccountName = parsed.accountName || null;
+                if (parsed.paymentGatewayType) paymentGatewayType = parsed.paymentGatewayType;
+                if (parsed.paymentMethods && typeof parsed.paymentMethods === 'object') {
+                    paymentMethods = { ...paymentMethods, ...parsed.paymentMethods };
+                }
+                if (Array.isArray(parsed.bankAccounts)) {
+                    rawBankAccounts = parsed.bankAccounts;
+                }
             } catch (e) {}
         }
+
+        const primaryBankName = store.bankName || configBankName || null;
+        const primaryAccountNumber = store.accountNumber || configAccountNumber || null;
+        const primaryAccountName = store.accountName || configAccountName || null;
+
+        // Normalize into deduplicated multi-bank array
+        const bankAccounts = [];
+        const addUniqueBank = (entry) => {
+            if (!entry) return;
+            const bName = String(entry.bankName || '').trim();
+            const aNum = String(entry.accountNumber || '').trim();
+            const aName = String(entry.accountName || '').trim();
+            if (!bName && !aNum && !aName) return;
+            const exists = bankAccounts.some(
+                (b) => b.bankName.toLowerCase() === bName.toLowerCase() && b.accountNumber === aNum
+            );
+            if (!exists) {
+                bankAccounts.push({
+                    id: entry.id || `bank-${bankAccounts.length + 1}`,
+                    bankName: bName,
+                    accountNumber: aNum,
+                    accountName: aName,
+                    routingNumber: entry.routingNumber || routingNumber || null,
+                    instructions: entry.instructions || '',
+                    isDefault: Boolean(entry.isDefault)
+                });
+            }
+        };
+
+        rawBankAccounts.forEach(addUniqueBank);
+        if (primaryBankName || primaryAccountNumber || primaryAccountName) {
+            addUniqueBank({
+                bankName: primaryBankName,
+                accountNumber: primaryAccountNumber,
+                accountName: primaryAccountName,
+                routingNumber,
+                isDefault: bankAccounts.length === 0
+            });
+        }
+        if (bankAccounts.length > 0 && !bankAccounts.some((b) => b.isDefault)) {
+            bankAccounts[0].isDefault = true;
+        }
+
+        const defaultBank = bankAccounts.find((b) => b.isDefault) || bankAccounts[0] || {
+            bankName: primaryBankName,
+            accountNumber: primaryAccountNumber,
+            accountName: primaryAccountName,
+            routingNumber,
+            bankCountry
+        };
 
         return res.json({
             success: true,
             bankDetails: {
-                bankName: store.bankName || null,
-                accountNumber: store.accountNumber || null,
-                accountName: store.accountName || null,
-                routingNumber,
-                bankCountry
-            }
+                bankName: defaultBank?.bankName || primaryBankName,
+                accountNumber: defaultBank?.accountNumber || primaryAccountNumber,
+                accountName: defaultBank?.accountName || primaryAccountName,
+                routingNumber: defaultBank?.routingNumber || routingNumber,
+                bankCountry,
+                bankAccounts,
+                paymentGatewayType,
+                paymentMethods
+            },
+            bankAccounts,
+            paymentGatewayType,
+            paymentMethods
         });
     } catch (error) {
         logger.error(`getBankDetailsBySellerName Error: ${error.message}`);
         res.status(500).json({ success: false, message: 'Server error' });
     }
 };
+
+// Cross-store product recommendations (excludes current store)
+exports.getStoreCrossRecommendations = async (req, res) => {
+    try {
+        const { storeId, slug } = req.params;
+        const limit = Math.min(24, Math.max(2, parseInt(req.query.limit) || 8));
+        const category = req.query.category && req.query.category !== 'All' ? String(req.query.category).trim() : null;
+
+        // Determine store to exclude (by id or slug)
+        let excludedStoreId = null;
+        if (storeId && storeId !== 'undefined' && storeId !== 'null') {
+            excludedStoreId = storeId;
+        } else if (slug && slug !== 'undefined' && slug !== 'null') {
+            const currentStore = await prisma.store.findFirst({
+                where: {
+                    OR: [
+                        { portfolioSlug: slug },
+                        { id: slug }
+                    ]
+                },
+                select: { id: true }
+            });
+            if (currentStore) excludedStoreId = currentStore.id;
+        }
+
+        const whereClause = {
+            isArchived: false,
+            stock: { gt: 0 }
+        };
+
+        if (excludedStoreId) {
+            whereClause.storeId = { not: excludedStoreId };
+        }
+
+        if (category) {
+            whereClause.category = { contains: category };
+        }
+
+        const products = await prisma.product.findMany({
+            where: whereClause,
+            take: limit,
+            orderBy: [
+                { soldCount: 'desc' },
+                { viewCount: 'desc' },
+                { rating: 'desc' }
+            ],
+            include: {
+                store: {
+                    select: {
+                        id: true,
+                        storeName: true,
+                        portfolioSlug: true,
+                        logoUrl: true,
+                        isVerified: true,
+                        averageRating: true,
+                        totalReviews: true,
+                        sellerId: true,
+                        user: {
+                            select: {
+                                phone: true,
+                                fullName: true
+                            }
+                        }
+                    }
+                },
+                images: {
+                    orderBy: [
+                        { isPrimary: 'desc' },
+                        { position: 'asc' }
+                    ]
+                }
+            }
+        });
+
+        return res.json({
+            success: true,
+            recommendations: products
+        });
+    } catch (error) {
+        logger.error(`getStoreCrossRecommendations Error: ${error.message}`);
+        return res.status(500).json({ success: false, recommendations: [] });
+    }
+};
+
 

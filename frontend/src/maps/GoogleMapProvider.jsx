@@ -98,7 +98,7 @@ export const GoogleMapProvider = ({
     onRouteCalculated = null,
     children
 }) => {
-    const { isLoaded } = useJsApiLoader({
+    const { isLoaded, loadError } = useJsApiLoader({
         id: 'google-map-script',
         googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY || ''
     });
@@ -120,54 +120,71 @@ export const GoogleMapProvider = ({
 
     // Calculate Route
     useEffect(() => {
-        if (!isLoaded || !routeFrom || !routeTo) {
+        if (!isLoaded || loadError || !routeFrom || !routeTo || !window.google?.maps?.DirectionsService) {
             setDirectionsResponse(null);
             return;
         }
 
-        const directionsService = new window.google.maps.DirectionsService();
-        const origin = { lat: routeFrom.lat, lng: routeFrom.lng };
-        const destination = { lat: routeTo.lat, lng: routeTo.lng };
+        try {
+            const directionsService = new window.google.maps.DirectionsService();
+            const origin = { lat: routeFrom.lat, lng: routeFrom.lng };
+            const destination = { lat: routeTo.lat, lng: routeTo.lng };
 
-        directionsService.route(
-            {
-                origin: origin,
-                destination: destination,
-                travelMode: window.google.maps.TravelMode.DRIVING,
-            },
-            (result, status) => {
-                if (status === window.google.maps.DirectionsStatus.OK) {
-                    setDirectionsResponse(result);
-                    if (onRouteCalculated) {
-                        const route = result.routes[0];
-                        if (route && route.legs && route.legs.length > 0) {
-                            onRouteCalculated({
-                                distance: route.legs[0].distance.value,
-                                duration: route.legs[0].duration.value
-                            });
+            directionsService.route(
+                {
+                    origin: origin,
+                    destination: destination,
+                    travelMode: window.google.maps.TravelMode.DRIVING,
+                },
+                (result, status) => {
+                    if (status === window.google?.maps?.DirectionsStatus?.OK) {
+                        setDirectionsResponse(result);
+                        if (onRouteCalculated) {
+                            const route = result.routes[0];
+                            if (route && route.legs && route.legs.length > 0) {
+                                onRouteCalculated({
+                                    distance: route.legs[0].distance.value,
+                                    duration: route.legs[0].duration.value
+                                });
+                            }
                         }
+                    } else {
+                        console.warn(`Directions status: ${status}`);
                     }
-                } else {
-                    console.error(`error fetching directions ${result}`);
                 }
-            }
-        );
-    }, [isLoaded, routeFrom, routeTo]);
+            );
+        } catch (e) {
+            console.warn('Google maps directions error:', e);
+        }
+    }, [isLoaded, loadError, routeFrom, routeTo, onRouteCalculated]);
 
     // Fit Bounds to markers
     useEffect(() => {
-        if (map && markers && markers.length > 1) {
-            const bounds = new window.google.maps.LatLngBounds();
-            markers.forEach(m => {
-                if (m.lat && m.lng) {
-                    bounds.extend({ lat: m.lat, lng: m.lng });
-                }
-            });
-            map.fitBounds(bounds);
+        if (map && markers && markers.length > 1 && window.google?.maps?.LatLngBounds) {
+            try {
+                const bounds = new window.google.maps.LatLngBounds();
+                markers.forEach(m => {
+                    if (m.lat && m.lng) {
+                        bounds.extend({ lat: m.lat, lng: m.lng });
+                    }
+                });
+                map.fitBounds(bounds);
+            } catch (e) {
+                console.warn('Map fitBounds error:', e);
+            }
         }
     }, [map, markers]);
 
-    if (!isLoaded) return <div className="w-full h-full bg-[#0a0a0a] flex items-center justify-center text-white">Loading Maps...</div>;
+    if (loadError) {
+        return (
+            <div className="w-full h-full bg-[#111] rounded-2xl flex flex-col items-center justify-center p-4 text-center border border-white/10">
+                <p className="text-sm font-semibold text-gray-300 mb-1">📍 Delivery Coverage Network</p>
+                <p className="text-xs text-gray-500">Fast local dispatch across registered hubs</p>
+            </div>
+        );
+    }
+
+    if (!isLoaded) return <div className="w-full h-full bg-[#0a0a0a] flex items-center justify-center text-white text-xs">Loading Maps...</div>;
 
     return (
         <GoogleMap
@@ -218,7 +235,7 @@ export const GoogleMapProvider = ({
                         strokeOpacity: 0,
                         icons: [{
                             icon: {
-                                path: window.google.maps.SymbolPath.CIRCLE,
+                                path: window.google?.maps?.SymbolPath?.CIRCLE || 0,
                                 fillOpacity: 1,
                                 scale: 3,
                                 strokeColor: '#3b82f6',
@@ -248,7 +265,7 @@ export const GoogleMapProvider = ({
                         position={{ lat: marker.lat, lng: marker.lng }}
                         onClick={() => setActiveMarker(marker.id || idx)}
                         icon={{
-                            path: window.google.maps.SymbolPath.CIRCLE,
+                            path: window.google?.maps?.SymbolPath?.CIRCLE || 0,
                             fillColor: iconColor,
                             fillOpacity: 1,
                             strokeWeight: 2,

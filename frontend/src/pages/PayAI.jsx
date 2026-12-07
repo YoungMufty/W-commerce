@@ -21,8 +21,7 @@ import { PLACEHOLDER_IMAGE } from '../constants/placeholders';
 // Supporting Modular Components
 import PayAIProductCard from '../components/payai/PayAIProductCard';
 import PayAIOrderTracker from '../components/payai/PayAIOrderTracker';
-import PayAICartDrawer from '../components/payai/PayAICartDrawer';
-import PayPalCheckoutModal from '../components/payai/PayPalCheckoutModal';
+import MultiTabCartDrawer from '../components/cart/MultiTabCartDrawer';
 import ExternalStoreShowcaseModal from '../components/payai/ExternalStoreShowcaseModal';
 import AILazyResponseSkeleton from '../components/payai/AILazyResponseSkeleton';
 import StoreLogoAvatar from '../components/payai/StoreLogoAvatar';
@@ -68,33 +67,6 @@ const CATEGORIES = [
   { id: 'fashion', label: 'Fashion' },
   { id: 'beauty', label: 'Beauty' },
   { id: 'home', label: 'Home & Kitchen' },
-];
-
-const INITIAL_SHIPMENTS = [
-  {
-    id: 'ord-78192',
-    orderNumber: 'W-DOM-78192-NG',
-    trackingNumber: 'GIGL-DOM-48912401',
-    carrier: 'GIG Logistics Direct',
-    status: 'IN_TRANSIT',
-    itemTitle: 'Apple MacBook Air M3 (16GB, 512GB SSD)',
-    origin: 'Ikeja Tech Hub (NG)',
-    destination: 'Victoria Island, Lagos (NG)',
-    eta: 'Tomorrow by 2:00 PM',
-    grandTotal: 1099.00
-  },
-  {
-    id: 'ord-65239',
-    orderNumber: 'W-INT-65239-US',
-    trackingNumber: 'DHL-EXP-91823054',
-    carrier: 'DHL Express International',
-    status: 'DELIVERED',
-    itemTitle: 'Sony WH-1000XM5 Wireless Headphones',
-    origin: 'New York Export Terminal (US)',
-    destination: 'Lagos Import Terminal (NG)',
-    eta: 'Delivered',
-    grandTotal: 348.00
-  }
 ];
 
 // Helper: Persistent Recent Chat Sessions Storage
@@ -1062,7 +1034,7 @@ export default function PayAI() {
   const [customOfferInput, setCustomOfferInput] = useState('');
 
   // Order Tracking States
-  const [shipments, setShipments] = useState(INITIAL_SHIPMENTS);
+  const [shipments, setShipments] = useState([]);
   const [loadingShipments, setLoadingShipments] = useState(false);
   const [trackingSearchCode, setTrackingSearchCode] = useState('');
 
@@ -1083,18 +1055,15 @@ export default function PayAI() {
   const activeQuickChatSellerRef = useRef(null);
   activeQuickChatSellerRef.current = activeQuickChatSeller;
 
-  // Live Warehouse Verification & Audio Note States
-  const [activeVoiceNoteId, setActiveVoiceNoteId] = useState(null);
-  const [isPlayingVoiceNote, setIsPlayingVoiceNote] = useState(false);
+  // Live Warehouse Verification Photos
   const [photoZoomModal, setPhotoZoomModal] = useState(null);
 
   // Buyer Wallet Top-Up Modal State
   const [isTopUpOpen, setIsTopUpOpen] = useState(false);
   const { balance: storeWalletBalance, fetchWallet: refreshWalletStore } = useWalletStore();
 
-  // PayAI Cart Drawer & PayPal Checkout Modal States
+  // PayAI Cart Drawer & Checkout Quote States
   const [isCartDrawerOpen, setIsCartDrawerOpen] = useState(false);
-  const [isPayPalModalOpen, setIsPayPalModalOpen] = useState(false);
   const [checkoutQuote, setCheckoutQuote] = useState(null);
 
   // Touch Swiping Refs
@@ -1447,11 +1416,9 @@ export default function PayAI() {
         }
       });
       if (res.data?.success && Array.isArray(res.data.orders)) {
-        if (res.data.orders.length > 0) {
-          setShipments(res.data.orders);
-        } else {
-          setShipments(INITIAL_SHIPMENTS);
-        }
+        setShipments(res.data.orders);
+      } else {
+        setShipments([]);
       }
     } catch (err) {
       console.warn('PayAI Shipments fetch notice:', err.message);
@@ -2505,43 +2472,28 @@ export default function PayAI() {
     handleSendMessage(trackingPrompt);
   };
 
-  // Proceed to Cart Drawer / PayPal Checkout Modal
+  // Proceed to MultiTabCartDrawer
   const handleProceedToCheckout = (quoteData = null) => {
     if (quoteData) {
-      const totalNGN = Number(quoteData.totalNGN || quoteData.amountNGN || 0);
-      const totalUSD = Number(quoteData.total || quoteData.totalLandedUSD || quoteData.amountUSD || (totalNGN > 0 ? (totalNGN / 1480).toFixed(2) : 12.16));
-      const resolvedItems = (quoteData.items && quoteData.items.length > 0)
-        ? quoteData.items
-        : (cart?.items && cart.items.length > 0)
-          ? cart.items
-          : [{
-              title: quoteData.productTitle || quoteData.title || 'W-Commerce Order',
-              price: totalUSD,
-              quantity: 1,
-              imageUrl: quoteData.imageUrl || FALLBACK_PACKAGE_BOX_IMG
-            }];
-      setCheckoutQuote({
-        ...quoteData,
-        sessionId: quoteData.sessionId || sessionId,
-        total: totalUSD,
-        totalNGN: totalNGN > 0 ? totalNGN : Math.round(totalUSD * 1480),
-        items: resolvedItems,
-        imageUrl: quoteData.imageUrl || resolvedItems[0]?.imageUrl || FALLBACK_PACKAGE_BOX_IMG
-      });
-      setIsCartDrawerOpen(false);
-      setIsPayPalModalOpen(true);
-    } else {
-      setIsCartDrawerOpen(true);
+      if (quoteData.items && quoteData.items.length > 0) {
+        quoteData.items.forEach(item => {
+          handleAddToCart(item, item.quantity || 1);
+        });
+      } else if (quoteData.productTitle || quoteData.title) {
+        handleAddToCart({
+          id: quoteData.productId || quoteData.id || `quote-${Date.now()}`,
+          title: quoteData.productTitle || quoteData.title,
+          price: quoteData.total || quoteData.amountUSD || quoteData.price || 12,
+          imageUrl: quoteData.imageUrl || FALLBACK_PACKAGE_BOX_IMG
+        }, 1);
+      }
     }
+    setIsCartDrawerOpen(true);
   };
 
-  // Order Completed via PayPal or Wallet
+  // Order Completed via In-App Wallet or Escrow Checkout
   const handleOrderCompleted = (completedOrder, options = {}) => {
-    const keepModalOpen = options?.keepModalOpen === true;
-    if (!keepModalOpen) {
-      setIsPayPalModalOpen(false);
-      setIsCartDrawerOpen(false);
-    }
+    setIsCartDrawerOpen(false);
 
     // 1. Immediately clear cart in local state and global store
     setCart(prev => ({ ...prev, items: [] }));
@@ -2555,78 +2507,58 @@ export default function PayAI() {
 
     if (!completedOrder) return;
 
-    const orderAmt = Number(completedOrder?.grandTotal || completedOrder?.amount || checkoutQuote?.total || 12.16);
-    const orderNum = completedOrder?.orderNumber || `W-INT-${Date.now().toString().slice(-6)}`;
-    const trackNum = completedOrder?.trackingNumber || `DHL-EXP-${Math.floor(10000000 + Math.random() * 90000000)}`;
+    const orderAmt = Number(completedOrder?.grandTotal || completedOrder?.amount || checkoutQuote?.total || 0);
+    const orderNum = completedOrder?.orderNumber || (completedOrder?.id ? `W-ORD-${String(completedOrder.id).slice(-6)}` : null);
     const payoutNgn = completedOrder?.sellerPayoutNGN || completedOrder?.sellerPayoutNgn || Math.round(orderAmt * 1480);
-    const carrier = completedOrder?.carrier || 'DHL Express International';
+    const carrier = completedOrder?.carrier || 'Standard Merchant Delivery';
     const itemTitle = completedOrder?.itemTitle || checkoutQuote?.productTitle || 'W-Commerce PayAI Verified Order';
 
-    // 2. Add Official AI Purchase Receipt into the Chat
-    const receiptContent = completedOrder?.receiptMessage?.content || (
-      `🧾 **Official Purchase Receipt & Escrow Guarantee**\n\n` +
-      `Thank you! Your payment via **PayPal** has been verified and securely locked in the W-Commerce Escrow Vault.\n\n` +
-      `📦 **Order Summary:**\n` +
-      `- **Order Number:** \`${orderNum}\`\n` +
-      `- **Payment Method:** PayPal (USD)\n` +
-      `- **Amount Paid:** **$${orderAmt.toFixed(2)} USD**\n` +
-      `- **Seller Payout:** **₦${Number(payoutNgn).toLocaleString()} NGN** (Exchange rate: 1480 NGN/USD)\n` +
-      `- **Escrow Status:** **PAID_IN_ESCROW** (100% Buyer Protection active) 🛡️\n` +
-      `- **Fulfillment Status:** **CONFIRMED & QUEUED FOR DISPATCH** ⚡\n` +
-      `- **Carrier:** **${carrier}**\n` +
-      `- **Tracking Number:** \`${trackNum}\`\n\n` +
-      `Funds will remain safely locked in escrow until you confirm delivery of your package. You can track this delivery anytime in the **Live Tracking** tab or ask me: *"Track order ${orderNum}"*!`
-    );
+    // 2. Add Official AI Purchase Receipt into Chat if real order details exist
+    if (orderNum) {
+      const receiptContent = completedOrder?.receiptMessage?.content || (
+        `🧾 **Official Purchase Receipt & Escrow Guarantee**\n\n` +
+        `Thank you! Your payment has been verified and securely locked in the W-Commerce Escrow Vault.\n\n` +
+        `📦 **Order Summary:**\n` +
+        `- **Order Number:** \`${orderNum}\`\n` +
+        `- **Amount Paid:** **$${orderAmt.toFixed(2)} USD**\n` +
+        `- **Seller Payout:** **₦${Number(payoutNgn).toLocaleString()} NGN**\n` +
+        `- **Escrow Status:** **PAID_IN_ESCROW** (100% Buyer Protection active) 🛡️\n` +
+        `- **Fulfillment Status:** **CONFIRMED & QUEUED FOR DISPATCH** ⚡\n` +
+        `- **Carrier:** **${carrier}**\n` +
+        (completedOrder?.trackingNumber ? `- **Tracking Number:** \`${completedOrder.trackingNumber}\`\n\n` : `\n`) +
+        `Funds will remain safely locked in escrow until you confirm delivery of your package. You can track this delivery anytime in the **Live Tracking** tab or ask me: *"Track order ${orderNum}"*!`
+      );
 
-    setMessages(prev => {
-      const alreadyHas = prev.some(m => m.content?.includes(orderNum));
-      if (alreadyHas) return prev;
-      return [
-        ...prev,
-        {
-          id: completedOrder?.receiptMessage?.id || `receipt-${Date.now()}`,
-          role: 'assistant',
-          content: receiptContent,
-          toolResults: {
-            isReceipt: true,
-            orderNumber: orderNum,
-            orderId: completedOrder?.orderId,
-            trackingNumber: trackNum,
-            carrier,
-            amountUSD: orderAmt,
-            sellerPayoutNGN: payoutNgn,
-            exchangeRate: 1480,
-            fulfillmentStatus: 'CONFIRMED & QUEUED FOR DISPATCH',
-            paymentMethod: 'PayPal (USD)',
-            itemTitle
-          },
-          createdAt: new Date().toISOString()
-        }
-      ];
-    });
+      setMessages(prev => {
+        const alreadyHas = prev.some(m => m.content?.includes(orderNum));
+        if (alreadyHas) return prev;
+        return [
+          ...prev,
+          {
+            id: completedOrder?.receiptMessage?.id || `receipt-${Date.now()}`,
+            role: 'assistant',
+            content: receiptContent,
+            toolResults: {
+              isReceipt: true,
+              orderNumber: orderNum,
+              orderId: completedOrder?.orderId || completedOrder?.id,
+              trackingNumber: completedOrder?.trackingNumber || null,
+              carrier,
+              amountUSD: orderAmt,
+              sellerPayoutNGN: payoutNgn,
+              exchangeRate: 1480,
+              fulfillmentStatus: 'CONFIRMED & QUEUED FOR DISPATCH',
+              paymentMethod: completedOrder?.paymentMethod || 'Escrow Wallet (USD)',
+              itemTitle
+            },
+            createdAt: new Date().toISOString()
+          }
+        ];
+      });
+    }
 
-    // 3. Update Shipments / Tracking
-    setShipments(prev => [
-      {
-        id: completedOrder?.orderId || `ord-${Date.now()}`,
-        orderNumber: orderNum,
-        trackingNumber: trackNum,
-        carrier,
-        status: 'PAID',
-        fulfillmentStatus: 'CONFIRMED',
-        itemTitle,
-        origin: 'Lagos Mainland Fulfillment Vault • Bay 4',
-        destination: `${DESTINATIONS.find(d => d.code === destinationCountry)?.name || 'Lagos, Nigeria'}`,
-        eta: 'In 2-4 Business Days',
-        grandTotal: orderAmt,
-        sellerPayoutNGN: payoutNgn,
-        checkpoints: [
-          { status: 'PAID', label: 'Payment verified & escrow held', timestamp: new Date().toISOString() },
-          { status: 'CONFIRMED', label: 'Order confirmed and queued for fulfillment', timestamp: new Date().toISOString() }
-        ]
-      },
-      ...prev.filter(s => s.orderNumber !== orderNum)
-    ]);
+    // 3. Fetch real Shipments from backend (no fake tracking fabrication)
+    fetchShipments();
 
     if (options?.switchTab) {
       switchTab('tracking', 1);
@@ -2817,42 +2749,6 @@ export default function PayAI() {
       };
     }
     return null;
-  };
-
-  // Helper: Audio Playback for Warehouse Inspection Voice Notes
-  const handlePlayVoiceNote = (voiceNoteId, transcriptText) => {
-    if (isPlayingVoiceNote && activeVoiceNoteId === voiceNoteId) {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-      setIsPlayingVoiceNote(false);
-      setActiveVoiceNoteId(null);
-      return;
-    }
-
-    setActiveVoiceNoteId(voiceNoteId);
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(transcriptText);
-      utter.rate = 1.02;
-      utter.onstart = () => setIsPlayingVoiceNote(true);
-      utter.onend = () => {
-        setIsPlayingVoiceNote(false);
-        setActiveVoiceNoteId(null);
-      };
-      utter.onerror = () => {
-        setIsPlayingVoiceNote(false);
-        setActiveVoiceNoteId(null);
-      };
-      window.speechSynthesis.speak(utter);
-    } else {
-      setIsPlayingVoiceNote(true);
-      toast.success('Playing Seller Warehouse Voice Note...');
-      setTimeout(() => {
-        setIsPlayingVoiceNote(false);
-        setActiveVoiceNoteId(null);
-      }, 5000);
-    }
   };
 
   return (
@@ -3802,51 +3698,36 @@ export default function PayAI() {
                                   </div>
                                 )}
 
-                                {/* Seller Voice Note Player */}
-                                {warehouseInsp.voiceNote && (
-                                  <div className="p-3 rounded-2xl neu-card-pressed space-y-2">
-                                    <div className="flex items-center justify-between gap-2">
-                                      <div className="flex items-center gap-2 min-w-0">
-                                        <button
-                                          type="button"
-                                          onClick={() => handlePlayVoiceNote(msg.id || idx, warehouseInsp.voiceNote.transcript)}
-                                          className="px-3 py-1.5 rounded-xl bg-[#006cff] hover:bg-[#0057d9] text-white text-[11px] font-bold flex items-center gap-1.5 shrink-0 cursor-pointer transition-all"
-                                        >
-                                          <Volume2 size={13} className={isPlayingVoiceNote && activeVoiceNoteId === (msg.id || idx) ? 'animate-bounce' : ''} />
-                                          <span>{isPlayingVoiceNote && activeVoiceNoteId === (msg.id || idx) ? 'Playing...' : 'Play Voice Note'}</span>
-                                        </button>
-                                        
-                                        {/* Waveform bars */}
-                                        <div className="flex items-end gap-1 h-5 px-1">
-                                          {(warehouseInsp.voiceNote.waveformBars || [40, 65, 80, 50, 95, 70, 85, 60, 90, 75, 45, 85, 60]).map((h, bIdx) => (
-                                            <span
-                                              key={bIdx}
-                                              style={{ height: `${Math.max(25, h)}%` }}
-                                              className={`w-1 rounded-full transition-all duration-150 ${
-                                                isPlayingVoiceNote && activeVoiceNoteId === (msg.id || idx)
-                                                  ? 'bg-emerald-500 animate-pulse'
-                                                  : 'bg-slate-300 dark:bg-zinc-600'
-                                              }`}
-                                            />
-                                          ))}
-                                        </div>
-                                      </div>
-
-                                      <div className="flex items-center gap-1.5 shrink-0">
-                                        <span className="text-[10px] font-mono font-bold text-[var(--text-muted)] px-1.5 py-0.5 rounded">
-                                          {warehouseInsp.voiceNote.duration || '0:34'}
-                                        </span>
-                                      </div>
-                                    </div>
-
-                                    {/* Transcript text quote */}
-                                    {warehouseInsp.voiceNote.transcript && (
-                                      <p className="text-[11px] text-[var(--text-muted)] italic p-2 rounded-xl border border-[var(--border-subtle)] leading-snug">
-                                        "{warehouseInsp.voiceNote.transcript}"
+                                {/* Seller WhatsApp Direct Voice Notes & Photos Link */}
+                                <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 space-y-2">
+                                  <div className="flex items-center gap-2">
+                                    <span className="p-1.5 rounded-lg bg-emerald-500 text-white flex items-center justify-center shrink-0">
+                                      <MessageCircle size={15} />
+                                    </span>
+                                    <div>
+                                      <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                                        Real Seller Voice Notes & Live Photos
                                       </p>
-                                    )}
+                                      <p className="text-[10px] text-[var(--text-muted)]">
+                                        Chat directly with the merchant on WhatsApp for authentic voice notes and live warehouse pictures.
+                                      </p>
+                                    </div>
                                   </div>
-                                )}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleChatSellerWhatsApp({
+                                      id: warehouseInsp.productId || attachedChatProduct?.id,
+                                      title: warehouseInsp.productTitle || attachedChatProduct?.title || 'Warehouse Item',
+                                      storeName: warehouseInsp.storeName,
+                                      whatsappNumber: warehouseInsp.whatsappNumber || attachedChatProduct?.whatsappNumber,
+                                      seller: { phone: warehouseInsp.sellerPhone }
+                                    }, `Hi ${warehouseInsp.storeName || 'Seller'}, I'm viewing your warehouse inspected item "${warehouseInsp.productTitle || 'item'}". Can you send live photos and a voice note on WhatsApp?`)}
+                                    className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
+                                  >
+                                    <MessageCircle size={14} />
+                                    <span>Chat with Seller on WhatsApp</span>
+                                  </button>
+                                </div>
 
                                 {/* Action Bar: 1-Click Escrow Wallet Checkout & Add to Cart */}
                                 <div className="flex items-center gap-2.5 pt-2.5 border-t border-[var(--border-subtle)] flex-wrap">
@@ -5545,8 +5426,8 @@ export default function PayAI() {
         )}
       </AnimatePresence>
 
-      {/* PayAI Dedicated Shopping Cart Drawer */}
-      <PayAICartDrawer
+      {/* 4-Step Multi-Tab Cart Drawer */}
+      <MultiTabCartDrawer
         isOpen={isCartDrawerOpen}
         onClose={() => setIsCartDrawerOpen(false)}
         cart={cart}
@@ -5557,15 +5438,6 @@ export default function PayAI() {
         onRefreshCart={() => fetchCart()}
       />
 
-      {/* PayAI PayPal Sandbox & Live Checkout Modal */}
-      <PayPalCheckoutModal
-        isOpen={isPayPalModalOpen}
-        onClose={() => setIsPayPalModalOpen(false)}
-        quote={checkoutQuote}
-        cart={cart}
-        formatLocalPrice={formatLocalPrice}
-        onOrderCompleted={handleOrderCompleted}
-      />
 
       {/* External Seller Store Showcase Modal */}
       <ExternalStoreShowcaseModal

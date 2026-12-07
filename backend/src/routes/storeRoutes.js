@@ -54,6 +54,10 @@ router.get('/:storeId/collections', async (req, res) => {
   res.json({ success: true, collections: [] });
 });
 
+// Cross-store product recommendations (excludes current store)
+router.get('/:storeId/cross-recommendations', storeController.getStoreCrossRecommendations);
+router.get('/by-slug/:slug/cross-recommendations', storeController.getStoreCrossRecommendations);
+
 // Store Details by ID or slug (public fallback)
 router.get('/:id', optionalProtect, storeController.getStoreById);
 

@@ -94,9 +94,9 @@ const BanningRiskAlertBanner = ({ setActiveTab }) => {
     }
     if (banningRate > 0) {
       return {
-        bg: 'bg-amber-50/90 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700/50 text-amber-900 dark:text-amber-200',
-        badgeBg: 'bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-300 border-amber-300',
-        icon: <Clock className="w-5 h-5 text-amber-600 dark:text-amber-400 flex-shrink-0" />,
+        bg: 'bg-amber-50 border-amber-300 text-amber-900',
+        badgeBg: 'bg-amber-100 text-amber-800 border-amber-300',
+        icon: <Clock className="w-5 h-5 text-amber-600 flex-shrink-0" />,
         headline: `Caution: Store Banning Rate at ${banningRate}%`,
         sub: `${activeIncidentsCount} active penalty incident(s). Maintain fast packing to avoid escalation.`,
         tier: 'CAUTION'
@@ -104,9 +104,9 @@ const BanningRiskAlertBanner = ({ setActiveTab }) => {
     }
     // Safe (0%)
     return {
-      bg: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-950 dark:text-emerald-200',
-      badgeBg: 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
-      icon: <ShieldCheck className="w-5 h-5 text-emerald-500 flex-shrink-0" />,
+      bg: 'bg-lime-50 border-lime-300 text-lime-950',
+      badgeBg: 'bg-lime-100 text-lime-800 border-lime-300',
+      icon: <ShieldCheck className="w-5 h-5 text-lime-600 flex-shrink-0" />,
       headline: 'Store Compliance: Excellent (0% Penalty Risk)',
       sub: 'All orders packed & dispatched on schedule. Store standing is fully healthy.',
       tier: 'SAFE'
@@ -140,7 +140,7 @@ const BanningRiskAlertBanner = ({ setActiveTab }) => {
           {banningRate > 0 && (
             <button
               onClick={() => setIsExpanded(!isExpanded)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/20 hover:bg-white/30 backdrop-blur transition-all"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/80 hover:bg-white border border-black/10 transition-all cursor-pointer"
             >
               <span>{isExpanded ? 'Hide Causes' : `View ${activeIncidentsCount} Causes`}</span>
               {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
@@ -150,7 +150,7 @@ const BanningRiskAlertBanner = ({ setActiveTab }) => {
           {banningRate === 0 && (
             <button
               onClick={() => setIsExpanded(!isExpanded)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium opacity-80 hover:opacity-100 transition-opacity"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-white/70 hover:bg-white border border-black/10 transition-all cursor-pointer"
             >
               <span>{isExpanded ? 'Hide Health Guide' : 'View Standards'}</span>
               {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
@@ -161,7 +161,7 @@ const BanningRiskAlertBanner = ({ setActiveTab }) => {
             onClick={() => fetchBanningStatus()}
             title="Refresh status"
             disabled={banningLoading}
-            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 transition-all text-xs"
+            className="p-1.5 rounded-lg bg-white/80 hover:bg-white border border-black/10 transition-all text-xs cursor-pointer"
           >
             <RefreshCw size={14} className={banningLoading ? 'animate-spin' : ''} />
           </button>
@@ -172,7 +172,7 @@ const BanningRiskAlertBanner = ({ setActiveTab }) => {
       {actionMessage && (
         <div className={`mt-3 p-3 rounded-lg text-xs font-semibold flex items-center gap-2 ${
           actionMessage.type === 'success' 
-            ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40' 
+            ? 'bg-lime-500/20 text-lime-200 border border-lime-500/40' 
             : 'bg-rose-500/20 text-rose-200 border border-rose-500/40'
         }`}>
           {actionMessage.type === 'success' ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
@@ -201,7 +201,7 @@ const BanningRiskAlertBanner = ({ setActiveTab }) => {
                       <div className="flex items-center justify-between gap-2 mb-1">
                         <span className="font-bold text-sm tracking-tight text-white flex items-center gap-1.5">
                           {inc.causeCode.includes('UNPACKED') && <Package size={15} className="text-amber-400" />}
-                          {inc.causeCode.includes('UNSHIPPED') && <Truck size={15} className="text-blue-400" />}
+                          {inc.causeCode.includes('UNSHIPPED') && <Truck size={15} className="text-lime-400" />}
                           {inc.causeCode.includes('DISPUTE') && <AlertTriangle size={15} className="text-rose-400" />}
                           {inc.causeName}
                         </span>
@@ -242,7 +242,7 @@ const BanningRiskAlertBanner = ({ setActiveTab }) => {
                           type="button"
                           onClick={() => handleCure(inc)}
                           disabled={curingIncidentId === inc.id}
-                          className="px-3 py-1 text-xs rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition-all shadow-md flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                          className="px-3 py-1 text-xs rounded-md bg-lime-500 hover:bg-lime-500 text-slate-950 font-bold transition-all shadow-md flex items-center gap-1 disabled:opacity-50 cursor-pointer"
                         >
                           {curingIncidentId === inc.id ? (
                             <RefreshCw size={12} className="animate-spin" />
@@ -262,7 +262,7 @@ const BanningRiskAlertBanner = ({ setActiveTab }) => {
           {/* Standards & Prevention Checklist */}
           <div>
             <h4 className="text-xs font-bold uppercase tracking-wider mb-2.5 opacity-90 flex items-center gap-2">
-              <ShieldCheck size={14} className="text-emerald-400" />
+              <ShieldCheck size={14} className="text-lime-400" />
               Banning Protection & Compliance Standards
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -280,7 +280,7 @@ const BanningRiskAlertBanner = ({ setActiveTab }) => {
                     {item.status === 'ATTENTION_NEEDED' ? (
                       <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
                     ) : (
-                      <CheckCircle2 size={13} className="text-emerald-400" />
+                      <CheckCircle2 size={13} className="text-lime-400" />
                     )}
                   </div>
                   <p className="text-[11px] opacity-75">{item.description}</p>

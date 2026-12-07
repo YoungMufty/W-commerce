@@ -80,9 +80,23 @@ const isGoogleStrategyReady = () => {
     }
 };
 
+function getResolvedFrontendUrl() {
+    let url = (process.env.FRONTEND_URL || '').trim().replace(/\/+$/, '');
+    if (!url || url.includes('CHANGE_ME') || url.includes('placeholder') || (url.includes('localhost') && process.env.VERCEL)) {
+        if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+            url = `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
+        } else if (process.env.VERCEL_URL) {
+            url = `https://${process.env.VERCEL_URL}`;
+        } else {
+            url = 'https://w-commerce-1yqf-nine.vercel.app';
+        }
+    }
+    return url.replace(/\/+$/, '');
+}
+
 // Google OAuth routes - uses Passport.js when configured
 router.get('/google', (req, res, next) => {
-    const frontendUrl = (process.env.FRONTEND_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://w-commerce-1yqf-nine.vercel.app')).replace(/\/+$/, '');
+    const frontendUrl = getResolvedFrontendUrl();
 
     // Bulletproof guard: check if Google OAuth credentials and strategy are ready
     if (!isGoogleStrategyReady()) {
@@ -145,7 +159,7 @@ router.get('/google', (req, res, next) => {
 
 router.get('/google/callback',
     (req, res, next) => {
-        const frontendUrl = (process.env.FRONTEND_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://w-commerce-1yqf-nine.vercel.app')).replace(/\/+$/, '');
+        const frontendUrl = getResolvedFrontendUrl();
 
         // Bulletproof guard: check if Google strategy is configured before attempting callback
         if (!isGoogleStrategyReady()) {
@@ -189,7 +203,7 @@ router.get('/google/callback',
         }
     },
     async (req, res) => {
-        const frontendUrl = (process.env.FRONTEND_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://w-commerce-1yqf-nine.vercel.app')).replace(/\/+$/, '');
+        const frontendUrl = getResolvedFrontendUrl();
         try {
             let user = req.user;
             if (!user) {

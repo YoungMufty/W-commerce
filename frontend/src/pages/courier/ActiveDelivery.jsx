@@ -3,7 +3,7 @@ import { useDeliveryStore } from '../../store/deliveryStore';
 import { useTrackingStore } from '../../store/trackingStore';
 import { geolocationService } from '../../services/realtime/geolocationService';
 import { apiClient as axios } from '@/utils/apiClient';
-import { MapView } from '../../maps/MapView';
+import { GoogleMapProvider } from '../../maps/GoogleMapProvider';
 import DeliveryTimeline from '../../components/delivery/DeliveryTimeline';
 import ProofVerification from '../../components/delivery/ProofVerification';
 import QRScanner from '../../components/delivery/QRScanner';
@@ -448,13 +448,14 @@ const ActiveDelivery = () => {
 
             {/* Map Area - NO MORE DARK VIGNETTES */}
             <div className="absolute inset-0 z-10 bg-[#121212]">
-                <MapView
-                    activeRoute={delivery}
-                    couriers={
-                        courierLocations['self']?.lat
-                            ? [{ ...courierLocations['self'], id: 'self', name: 'You' }]
-                            : [] 
-                    }
+                <GoogleMapProvider
+                    routeFrom={delivery?.pickupLat && delivery?.pickupLng ? { lat: delivery.pickupLat, lng: delivery.pickupLng } : null}
+                    routeTo={delivery?.dropoffLat && delivery?.dropoffLng ? { lat: delivery.dropoffLat, lng: delivery.dropoffLng } : null}
+                    markers={[
+                        ...(delivery?.pickupLat && delivery?.pickupLng ? [{ id: 'pickup', lat: delivery.pickupLat, lng: delivery.pickupLng, type: 'PICKUP', popup: `<strong>📦 Pickup</strong><br/>${delivery.pickupAddress || ''}` }] : []),
+                        ...(delivery?.dropoffLat && delivery?.dropoffLng ? [{ id: 'dropoff', lat: delivery.dropoffLat, lng: delivery.dropoffLng, type: 'DROPOFF', popup: `<strong>🏁 Dropoff</strong><br/>${delivery.dropoffAddress || ''}` }] : []),
+                        ...(courierLocations['self']?.lat ? [{ ...courierLocations['self'], id: 'self', name: 'You', type: 'COURIER' }] : [])
+                    ]}
                 />
             </div>
 

@@ -1,11 +1,16 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   X, Search, Check, ExternalLink, Sparkles, Image as ImageIcon, 
-  Upload, Eye, Globe, ChevronRight, CheckCircle2, RefreshCw, Download
+  Upload, Eye, Globe, ChevronRight, CheckCircle2, RefreshCw, Download,
+  Layers, Palette, Wand2, Flame
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { BANNER_CATEGORIES, FREE_BANNERS, EXTERNAL_BANNER_SITES } from '../../config/freeBanners';
+import { GRAPHIC_BANNERS } from '../../config/graphicBanners';
+import GraphicBannerCard from './GraphicBannerCard';
+import GraphicBannerCustomizerModal from './GraphicBannerCustomizerModal';
 
 export default function FreeBannerPickerModal({
   isOpen,
@@ -18,7 +23,6 @@ export default function FreeBannerPickerModal({
   activeBannerUrl = ''
 }) {
   const [selectedCategory, setSelectedCategory] = useState(() => {
-    // Match current category ID or default to food
     const found = BANNER_CATEGORIES.find(c => c.id.toLowerCase() === (currentCategory || '').toLowerCase());
     return found ? found.id : 'food';
   });
@@ -26,8 +30,9 @@ export default function FreeBannerPickerModal({
   const [activeTag, setActiveTag] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [previewBanner, setPreviewBanner] = useState(null);
+  const [customizingBanner, setCustomizingBanner] = useState(null);
   const [customUrl, setCustomUrl] = useState('');
-  const [activeTab, setActiveTab] = useState('curated'); // 'curated' | 'external' | 'custom'
+  const [activeTab, setActiveTab] = useState('graphic'); // 'graphic' | 'curated' | 'external' | 'custom'
 
   // Update category when prop changes if modal re-opens
   React.useEffect(() => {
@@ -42,16 +47,28 @@ export default function FreeBannerPickerModal({
     return BANNER_CATEGORIES.find(c => c.id === selectedCategory) || BANNER_CATEGORIES[0];
   }, [selectedCategory]);
 
-  // Filtered Banners
+  // Filtered Graphic Promotional Templates (112 designs)
+  const filteredGraphicBanners = useMemo(() => {
+    return GRAPHIC_BANNERS.filter(b => {
+      const matchesCategory = selectedCategory === 'all' || b.category.toLowerCase() === selectedCategory.toLowerCase();
+      const query = searchQuery.trim().toLowerCase();
+      const matchesSearch = !query || 
+        b.title.toLowerCase().includes(query) || 
+        b.headline.toLowerCase().includes(query) || 
+        b.subtitle.toLowerCase().includes(query) || 
+        b.badge.toLowerCase().includes(query) || 
+        b.category.toLowerCase().includes(query) ||
+        (b.tags && b.tags.some(t => t.toLowerCase().includes(query)));
+
+      return matchesCategory && matchesSearch;
+    });
+  }, [selectedCategory, searchQuery]);
+
+  // Filtered Photo Banners
   const filteredBanners = useMemo(() => {
     return FREE_BANNERS.filter(banner => {
-      // Category filter (if not 'all')
       const matchesCategory = selectedCategory === 'all' || banner.category.toLowerCase() === selectedCategory.toLowerCase();
-      
-      // Tag filter
       const matchesTag = activeTag === 'All' || (banner.tags && banner.tags.some(t => t.toLowerCase() === activeTag.toLowerCase()));
-
-      // Search Query filter
       const query = searchQuery.trim().toLowerCase();
       const matchesSearch = !query || 
         banner.title.toLowerCase().includes(query) || 
@@ -62,7 +79,18 @@ export default function FreeBannerPickerModal({
     });
   }, [selectedCategory, activeTag, searchQuery]);
 
-  if (!isOpen) return null;
+  // Lock body scroll when modal is open
+  useEffect(() => {
+    if (isOpen) {
+      const originalOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      return () => {
+        document.body.style.overflow = originalOverflow;
+      };
+    }
+  }, [isOpen]);
+
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const handleApply = (url, bannerInfo) => {
     onSelectBanner(url, bannerInfo);
@@ -78,16 +106,16 @@ export default function FreeBannerPickerModal({
     handleApply(customUrl.trim(), { title: 'Custom Free Banner', category: selectedCategory });
   };
 
-  return (
+  const modalContent = (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 md:p-6 overflow-hidden">
+      <div className="fixed inset-0 z-[99990] flex items-center justify-center p-2 sm:p-4 md:p-6 overflow-hidden">
         {/* Backdrop */}
         <motion.div 
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onClose}
-          className="absolute inset-0 bg-black/80 backdrop-blur-md"
+          className="fixed inset-0 bg-black/85 backdrop-blur-md"
         />
 
         {/* Modal Window */}
@@ -95,37 +123,52 @@ export default function FreeBannerPickerModal({
           initial={{ opacity: 0, scale: 0.96, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.96, y: 15 }}
-          className="relative w-full max-w-6xl max-h-[92vh] bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-white z-10"
+          className="relative w-full max-w-6xl max-h-[94dvh] bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-white z-10"
         >
           {/* Header */}
-          <div className="p-4 md:p-6 border-b border-slate-800 bg-slate-900/95 flex flex-col md:flex-row md:items-center justify-between gap-4 shrink-0">
+          <div className="p-4 md:px-6 md:py-5 border-b border-slate-800 bg-slate-900/95 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shrink-0">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-500 to-orange-500 flex items-center justify-center shadow-lg shadow-orange-500/20 text-white font-black">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-orange-500 to-amber-500 flex items-center justify-center shadow-lg shadow-orange-500/20 text-white font-black shrink-0">
                 <Sparkles size={20} />
               </div>
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h2 className="text-xl md:text-2xl font-black tracking-tight text-white">Free Store Banners</h2>
-                  <span className="bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[11px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
+                  <span className="bg-gradient-to-r from-orange-500/30 to-amber-500/30 text-amber-300 border border-amber-500/40 text-[10px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider flex items-center gap-1">
+                    <Flame size={11} className="text-orange-400" /> {GRAPHIC_BANNERS.length} Graphic Templates
+                  </span>
+                  <span className="bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
                     100% Free Stock
                   </span>
                 </div>
-                <p className="text-xs md:text-sm text-slate-400">
-                  Pick high-resolution banners curated for your store category or import from top free banner sites
+                <p className="text-xs md:text-sm text-slate-400 mt-0.5">
+                  Promotional graphic banners with editable headlines, discount badges, and photos across 14 store categories
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 self-end md:self-auto">
+            <div className="flex items-center gap-2 self-start lg:self-auto flex-wrap sm:flex-nowrap">
               {/* Tab Selector */}
-              <div className="flex bg-slate-800/80 p-1 rounded-xl border border-slate-700">
+              <div className="flex bg-slate-800/90 p-1 rounded-xl border border-slate-700">
+                <button
+                  onClick={() => setActiveTab('graphic')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all flex items-center gap-1.5 ${
+                    activeTab === 'graphic' 
+                      ? 'bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/30' 
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <Wand2 size={13} />
+                  <span>Graphic Templates</span>
+                  <span className="bg-black/40 text-[10px] px-1.5 py-0.2 rounded-full font-mono">{GRAPHIC_BANNERS.length}</span>
+                </button>
                 <button
                   onClick={() => setActiveTab('curated')}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                     activeTab === 'curated' ? 'bg-orange-600 text-white shadow' : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  Category Banners
+                  Photo Banners
                 </button>
                 <button
                   onClick={() => setActiveTab('external')}
@@ -133,7 +176,7 @@ export default function FreeBannerPickerModal({
                     activeTab === 'external' ? 'bg-orange-600 text-white shadow' : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  Free Banner Sites
+                  Free Stock Sites
                 </button>
                 <button
                   onClick={() => setActiveTab('custom')}
@@ -156,8 +199,8 @@ export default function FreeBannerPickerModal({
             </div>
           </div>
 
-          {/* Subheader / Category Selector bar */}
-          {activeTab === 'curated' && (
+          {/* Subheader / Category Selector bar (Used for both Graphic & Photo tabs) */}
+          {(activeTab === 'graphic' || activeTab === 'curated') && (
             <div className="border-b border-slate-800 bg-slate-900/60 p-3 md:px-6 shrink-0 space-y-3">
               {/* Category Pills Slider */}
               <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-thin scrollbar-thumb-slate-700">
@@ -170,6 +213,7 @@ export default function FreeBannerPickerModal({
                   }`}
                 >
                   <span>✨</span> All Categories
+                  <span className="text-[10px] bg-slate-900/40 text-slate-300 px-1.5 py-0.2 rounded-full">{GRAPHIC_BANNERS.length}</span>
                 </button>
 
                 {BANNER_CATEGORIES.map(cat => {
@@ -181,7 +225,7 @@ export default function FreeBannerPickerModal({
                       onClick={() => { setSelectedCategory(cat.id); setActiveTag('All'); }}
                       className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all ${
                         isSelected 
-                          ? 'bg-orange-500 text-white font-bold shadow-md shadow-orange-500/20' 
+                          ? 'bg-gradient-to-r from-orange-500 to-amber-500 text-white font-bold shadow-md shadow-orange-500/20' 
                           : 'bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700/60'
                       }`}
                     >
@@ -199,22 +243,35 @@ export default function FreeBannerPickerModal({
 
               {/* Sub-tags and Search Row */}
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
-                {/* Tag Pills */}
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-                  {currentCatObj.tags?.map(tag => (
-                    <button
-                      key={tag}
-                      onClick={() => setActiveTag(tag)}
-                      className={`text-xs px-2.5 py-1 rounded-lg font-semibold shrink-0 transition-colors ${
-                        activeTag === tag
-                          ? 'bg-slate-200 text-slate-900'
-                          : 'bg-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-700'
-                      }`}
-                    >
-                      {tag}
-                    </button>
-                  ))}
-                </div>
+                {/* Tag Pills (Photo tab only) */}
+                {activeTab === 'curated' && currentCatObj.tags && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+                    {currentCatObj.tags.map(tag => (
+                      <button
+                        key={tag}
+                        onClick={() => setActiveTag(tag)}
+                        className={`text-xs px-2.5 py-1 rounded-lg font-semibold shrink-0 transition-colors ${
+                          activeTag === tag
+                            ? 'bg-slate-200 text-slate-900'
+                            : 'bg-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-700'
+                        }`}
+                      >
+                        {tag}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* In Graphic Tab, show quick highlights */}
+                {activeTab === 'graphic' && (
+                  <div className="flex items-center gap-2 text-xs text-slate-400">
+                    <span className="flex items-center gap-1 text-amber-400 font-bold">
+                      <Sparkles size={13} /> {filteredGraphicBanners.length} Designs Ready
+                    </span>
+                    <span className="text-slate-600">•</span>
+                    <span>Click <strong>Customize</strong> to edit text, badges & colors</span>
+                  </div>
+                )}
 
                 {/* Search Bar */}
                 <div className="relative min-w-[240px]">
@@ -241,7 +298,73 @@ export default function FreeBannerPickerModal({
 
           {/* Modal Body */}
           <div className="flex-1 overflow-y-auto p-4 md:p-6 bg-slate-950/60">
-            {/* TAB 1: CURATED CATEGORY BANNERS */}
+            {/* ── TAB 1: GRAPHIC DESIGN PROMOTIONAL TEMPLATES (112) ── */}
+            {activeTab === 'graphic' && (
+              <div className="space-y-6">
+                {/* Banner Info Callout */}
+                <div className="flex items-center justify-between bg-gradient-to-r from-orange-950/40 via-slate-900 to-amber-950/40 border border-orange-500/30 rounded-2xl p-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-12 h-12 rounded-xl bg-orange-500/20 border border-orange-500/40 flex items-center justify-center text-orange-400 text-2xl shrink-0">
+                      {currentCatObj.emoji}
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h4 className="text-base font-extrabold text-white">
+                          {selectedCategory === 'all' ? 'All Graphic Design Templates' : `${currentCatObj.name} Graphic Templates`}
+                        </h4>
+                        <span className="bg-orange-500/20 text-orange-400 text-[11px] font-bold px-2 py-0.5 rounded-full border border-orange-500/30">
+                          {filteredGraphicBanners.length} Available
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-300 mt-0.5">
+                        Promotional food menu banners, sale badges ("50% OFF"), stylish fonts and split layouts. Click <strong>Customize</strong> to change headlines or <strong>Select</strong> to apply immediately.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Freepik Deep Link */}
+                  <a
+                    href={`https://www.freepik.com/free-photos-vectors/${currentCatObj.id}-banner`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hidden sm:flex items-center gap-1.5 text-xs font-bold text-orange-400 hover:text-orange-300 bg-orange-500/10 hover:bg-orange-500/20 border border-orange-500/30 px-3.5 py-2 rounded-xl transition shrink-0"
+                  >
+                    <span>More on Freepik</span>
+                    <ExternalLink size={13} />
+                  </a>
+                </div>
+
+                {/* Templates Grid */}
+                {filteredGraphicBanners.length === 0 ? (
+                  <div className="py-16 text-center text-slate-500 space-y-3">
+                    <ImageIcon size={44} className="mx-auto text-slate-600 opacity-60" />
+                    <p className="text-sm font-medium">No graphic templates found matching "{searchQuery}"</p>
+                    <button 
+                      onClick={() => setSearchQuery('')}
+                      className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl transition"
+                    >
+                      Clear Search
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    {filteredGraphicBanners.map(b => (
+                      <GraphicBannerCard
+                        key={b.id}
+                        banner={b}
+                        storeName={storeName}
+                        storeLogo={storeLogo}
+                        isCurrentlyActive={activeBannerUrl === b.localUrl || activeBannerUrl === b.url}
+                        onApply={(url, bannerData) => handleApply(url, bannerData)}
+                        onCustomize={(bannerData) => setCustomizingBanner(bannerData)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ── TAB 2: CURATED PHOTO BANNERS ── */}
             {activeTab === 'curated' && (
               <div className="space-y-6">
                 {/* Active Category Header Banner Info */}
@@ -250,7 +373,7 @@ export default function FreeBannerPickerModal({
                     <span className="text-2xl">{currentCatObj.emoji}</span>
                     <div>
                       <span className="text-sm font-bold text-white block">
-                        {currentCatObj.name} Banners
+                        {currentCatObj.name} Photo Banners
                       </span>
                       <span className="text-xs text-slate-400">
                         {filteredBanners.length} banners found — formatted for store headers (1200 x 450 px)
@@ -258,7 +381,6 @@ export default function FreeBannerPickerModal({
                     </div>
                   </div>
 
-                  {/* Freepik & External Link shortcut */}
                   <a
                     href={`https://www.freepik.com/free-photos-vectors/${currentCatObj.id}-banner`}
                     target="_blank"
@@ -378,7 +500,7 @@ export default function FreeBannerPickerModal({
               </div>
             )}
 
-            {/* TAB 2: EXTERNAL FREE BANNER SITES */}
+            {/* ── TAB 3: EXTERNAL FREE BANNER SITES ── */}
             {activeTab === 'external' && (
               <div className="space-y-6 max-w-4xl mx-auto py-2">
                 <div className="bg-gradient-to-r from-orange-950/40 via-slate-900 to-amber-950/40 border border-orange-500/30 rounded-2xl p-6">
@@ -451,7 +573,7 @@ export default function FreeBannerPickerModal({
               </div>
             )}
 
-            {/* TAB 3: CUSTOM IMPORT URL */}
+            {/* ── TAB 4: CUSTOM IMPORT URL ── */}
             {activeTab === 'custom' && (
               <div className="max-w-2xl mx-auto py-6 space-y-6">
                 <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
@@ -506,12 +628,12 @@ export default function FreeBannerPickerModal({
           </div>
 
           {/* Footer Bar */}
-          <div className="p-4 border-t border-slate-800 bg-slate-900/90 flex items-center justify-between text-xs text-slate-400 shrink-0">
+          <div className="p-4 border-t border-slate-800 bg-slate-900/90 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 shrink-0">
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
               <span>Category: <strong>{currentCatObj.name}</strong></span>
               <span className="text-slate-600">|</span>
-              <span>All images are 100% royalty-free for commercial use</span>
+              <span>{GRAPHIC_BANNERS.length} Graphic Design Templates + Royalty-Free Stock</span>
             </div>
 
             <button
@@ -525,9 +647,8 @@ export default function FreeBannerPickerModal({
 
         {/* ── INTERACTIVE STOREFRONT PREVIEW MODAL ─────────────── */}
         {previewBanner && (
-          <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md">
+          <div className="fixed inset-0 z-[99995] flex items-center justify-center p-4 bg-black/90 backdrop-blur-md">
             <div className="relative w-full max-w-3xl bg-slate-900 border border-slate-700 rounded-2xl overflow-hidden shadow-2xl">
-              {/* Header */}
               <div className="p-4 border-b border-slate-800 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Eye size={18} className="text-orange-400" />
@@ -541,10 +662,8 @@ export default function FreeBannerPickerModal({
                 </button>
               </div>
 
-              {/* Realistic Store Mockup */}
               <div className="p-6 bg-slate-950">
                 <div className="border border-slate-800 rounded-2xl overflow-hidden bg-white shadow-xl">
-                  {/* Banner Header */}
                   <div className="relative h-48 md:h-56 w-full overflow-hidden bg-slate-900">
                     <img
                       src={previewBanner.url}
@@ -553,7 +672,6 @@ export default function FreeBannerPickerModal({
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
 
-                    {/* Store Identity on Banner */}
                     <div className="absolute bottom-4 left-6 right-6 flex items-end justify-between">
                       <div className="flex items-center gap-4">
                         <div className="w-16 h-16 rounded-2xl bg-white p-1 border-2 border-white shadow-xl overflow-hidden shrink-0">
@@ -577,7 +695,6 @@ export default function FreeBannerPickerModal({
                     </div>
                   </div>
 
-                  {/* Mock Navigation Tabs */}
                   <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
                     <div className="flex gap-4 font-bold">
                       <span className="text-black border-b-2 border-black pb-1">Products</span>
@@ -590,7 +707,6 @@ export default function FreeBannerPickerModal({
                 </div>
               </div>
 
-              {/* Action Bar */}
               <div className="p-4 border-t border-slate-800 bg-slate-900 flex items-center justify-between">
                 <span className="text-xs text-slate-400 font-medium">
                   {previewBanner.title}
@@ -618,7 +734,21 @@ export default function FreeBannerPickerModal({
             </div>
           </div>
         )}
+
+        {/* ── GRAPHIC BANNER CUSTOMIZER MODAL ─────────────── */}
+        <GraphicBannerCustomizerModal
+          isOpen={!!customizingBanner}
+          banner={customizingBanner}
+          storeName={storeName}
+          onClose={() => setCustomizingBanner(null)}
+          onApply={(url, bannerData) => {
+            handleApply(url, bannerData);
+            setCustomizingBanner(null);
+          }}
+        />
       </div>
     </AnimatePresence>
   );
+
+  return createPortal(modalContent, document.body);
 }

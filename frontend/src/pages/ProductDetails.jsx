@@ -8,7 +8,7 @@ import { Settings, Package, CheckCircle2, Ruler, AlertTriangle, Sparkles, Brain,
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer } from 'recharts';
 import { useAuthStore } from '../store/authStore';
 import { useQRStore } from '../store/qrStore';
-import BanningRateCard from '../components/storefront/BanningRateCard';
+// BanningRateCard removed
 import { useCartStore } from '../store/cartStore';
 import { celebrate } from '../components/visual/CelebrationController';
 import ProductPacking from '../components/ProductPacking';
@@ -58,8 +58,6 @@ const ProductDetails = () => {
 
   const [showShippingModal, setShowShippingModal] = useState(false);
 
-  const [showConfigDrawer, setShowConfigDrawer] = useState(false);
-
   const [showSizingModal, setShowSizingModal] = useState(false);
 
   const [recommendedProducts, setRecommendedProducts] = useState([]);
@@ -92,14 +90,6 @@ const ProductDetails = () => {
   const { openShare } = useQRStore();
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
   const [isThumbnailsExpanded, setIsThumbnailsExpanded] = useState(false);
-
-
-
-  // Derived urgency count from product ID (deterministic, not random)
-
-  const [cartCount, setCartCount] = useState(0);
-
-  const [timeLeft, setTimeLeft] = useState(3600);
 
   const [priceHistory, setPriceHistory] = useState([]);
   
@@ -155,18 +145,6 @@ const ProductDetails = () => {
             bundleRule: res.data.product.bundleRule || 'None',
 
           });
-
-
-
-          // Deterministic cart count derived from product ID (not random)
-
-          let hash = 0;
-
-          const idStr = res.data.product.id || '';
-
-          for (let i = 0; i < idStr.length; i++) hash = idStr.charCodeAt(i) + ((hash << 5) - hash);
-
-          setCartCount(Math.abs(hash % 45) + 5);
 
 
 
@@ -253,12 +231,6 @@ const ProductDetails = () => {
     };
 
     fetchProduct();
-
-
-    const interval = setInterval(() => {
-      setTimeLeft(prev => prev > 0 ? prev - 1 : 0);
-    }, 1000);
-    return () => clearInterval(interval);
   }, [id]);
 
   useEffect(() => {
@@ -305,6 +277,20 @@ const ProductDetails = () => {
       window.__gxAlert?.(err.response?.data?.message || err.message || 'Failed to add to cart') ?? console.warn(err.response?.data?.message || err.message || 'Failed to add to cart');
     }
   };
+
+  const handleAddBundleToCart = async (qty, e) => {
+    e?.preventDefault();
+    e?.stopPropagation();
+    try {
+      await addToCart(id, qty);
+      celebrate('standard', e);
+      setShowCartModal(true);
+      toast.success(`Added ${qty} items (Bundle) to cart!`);
+    } catch (err) {
+      window.__gxAlert?.(err.response?.data?.message || err.message || 'Failed to add bundle to cart') ?? console.warn(err.response?.data?.message || err.message || 'Failed to add bundle to cart');
+    }
+  };
+
 
   const handleWishlist = async () => {
     try {
@@ -364,38 +350,6 @@ const ProductDetails = () => {
       setReviewSubmitting(false);
 
     }
-
-  };
-
-
-
-  const saveConfig = async () => {
-
-    try {
-
-      await axios.put(`/api/v1/products/${id}/config`, config);
-
-      setShowConfigDrawer(false);
-
-    } catch (err) {
-
-      // console.error('Failed to save config', err);
-
-    }
-
-  };
-
-
-
-  const formatTime = (seconds) => {
-
-    const h = Math.floor(seconds / 3600);
-
-    const m = Math.floor((seconds % 3600) / 60);
-
-    const s = seconds % 60;
-
-    return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
 
   };
 
@@ -507,19 +461,20 @@ const ProductDetails = () => {
 
 
 
-        {/* Social Proof Banner */}
-
-         {config.socialProofEnabled && (
-
-         <div className="mb-6 bg-[var(--bg-secondary)] border border-gray-500/30 rounded-lg p-3 flex items-center gap-4 animate-pulse">
-
-            <div className="icon-3d-glass-box w-10 h-10 shrink-0"><span className="text-xl emoji-icon">🔥</span></div>
-
-            <span className="font-bold text-sm tracking-wider">High Demand: <span className="text-gray-500">{cartCount} people</span> have this in their cart right now.</span>
-
-         </div>
-
-         )}
+        {/* Stock & Popularity Banner */}
+        {config.socialProofEnabled && (product?.views || product?.stock !== undefined) && (
+          <div className="mb-6 bg-[var(--bg-secondary)] border border-gray-500/30 rounded-lg p-3 flex items-center gap-4">
+            <div className="icon-3d-glass-box w-10 h-10 shrink-0"><span className="text-xl emoji-icon">📦</span></div>
+            <span className="font-bold text-sm tracking-wider">
+              {product.stock !== undefined && (
+                <span>Stock: <span className="text-[var(--accent-gray)] font-semibold">{product.stock > 0 ? `${product.stock} units available` : 'Out of stock'}</span></span>
+              )}
+              {product.views ? (
+                <span className="ml-2 text-gray-500 font-normal">({product.views} views)</span>
+              ) : null}
+            </span>
+          </div>
+        )}
 
 
 
@@ -776,28 +731,16 @@ const ProductDetails = () => {
 
 
 
-              {/* Urgency Progress Bar */}
-
-              {config.urgencyEnabled && (
-
-              <div className="mb-6">
-
-                 <div className="flex justify-between text-xs font-bold mb-2">
-
-                    <span className="text-gray-500 uppercase tracking-wider">Only {product.stock} items left!</span>
-
-                    <span className="flex items-center gap-1 text-[var(--accent-gray)]"><span className="emoji-icon">⏰</span> {formatTime(timeLeft)} remaining</span>
-
-                 </div>
-
-                 <div className="w-full bg-[var(--bg-tertiary)] h-2 rounded-full overflow-hidden">
-
-                    <div className="bg-gradient-to-r from-gray-500 to-gray-600 h-full w-1/4"></div>
-
-                 </div>
-
-              </div>
-
+              {/* Real Low Stock Urgency Bar */}
+              {config.urgencyEnabled && product?.stock > 0 && product?.stock <= 10 && (
+                <div className="mb-6">
+                  <div className="flex justify-between text-xs font-bold mb-2">
+                    <span className="text-orange-500 uppercase tracking-wider font-semibold">Low Stock: Only {product.stock} items left!</span>
+                  </div>
+                  <div className="w-full bg-[var(--bg-tertiary)] h-2 rounded-full overflow-hidden">
+                    <div className="bg-gradient-to-r from-orange-500 to-red-500 h-full" style={{ width: `${Math.min(100, product.stock * 10)}%` }}></div>
+                  </div>
+                </div>
               )}
 
 
@@ -814,16 +757,14 @@ const ProductDetails = () => {
 
                  <div className="flex gap-2">
 
-                    <button onClick={() => toast('Feature coming soon', { icon: '🚀' })}  className="flex-1 border border-[var(--border-color)] bg-[var(--bg-secondary)] hover:border-[var(--accent-gray)] p-2 rounded text-center transition-colors">
-
+                    <button onClick={(e) => handleAddBundleToCart(2, e)} className="flex-1 border border-[var(--border-color)] bg-[var(--bg-secondary)] hover:border-[var(--accent-gray)] p-2 rounded text-center transition-colors">
                        <span className="block font-bold">Buy 2</span>
 
                        <span className="text-xs text-[var(--text-muted)]">Save 10%</span>
 
                     </button>
 
-                    <button onClick={() => toast('Feature coming soon', { icon: '🚀' })}  className="flex-1 border border-[var(--accent-gray)] bg-[var(--bg-primary)] p-2 rounded text-center shadow-[0_0_10px_var(--accent-gray-dim)] z-10">
-
+                    <button onClick={(e) => handleAddBundleToCart(3, e)} className="flex-1 border border-[var(--accent-gray)] bg-[var(--bg-primary)] p-2 rounded text-center shadow-[0_0_10px_var(--accent-gray-dim)] z-10">
                        <span className="block font-bold text-[var(--accent-gray)]">Buy 3+</span>
 
                        <span className="text-xs text-[var(--text-muted)]">Save 25%</span>
@@ -1035,11 +976,13 @@ const ProductDetails = () => {
 
                 })()}
 
-                <button onClick={() => setShowSizingModal(true)} className="flex-1 premium-glass border border-[var(--border-color)] py-3 font-bold rounded-lg flex items-center justify-center gap-3 hover:bg-[var(--bg-tertiary)] transition-colors">
+                {(product?.category?.toLowerCase() === 'fashion' || product?.hasSizeGuide) && (
+                  <button onClick={() => setShowSizingModal(true)} className="flex-1 premium-glass border border-[var(--border-color)] py-3 font-bold rounded-lg flex items-center justify-center gap-3 hover:bg-[var(--bg-tertiary)] transition-colors">
 
                   <div className="icon-3d-glass-box w-8 h-8"><span className="text-base emoji-icon">📏</span></div> Size Guide
 
                 </button>
+                )}
 
               </div>
 
@@ -1089,7 +1032,7 @@ const ProductDetails = () => {
           <div className="mt-12 bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-2xl p-6 sm:p-8">
             <div className="flex flex-col lg:flex-row items-stretch gap-6">
               <div className="w-full lg:w-96 shrink-0">
-                <BanningRateCard banningRate={product.store.banningRate || 0} />
+                <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-sm font-semibold flex items-center gap-2"><CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" /><span>Verified WhatsApp Merchant - Direct Chat & Fast Delivery</span></div>
               </div>
               <div className="flex-1 flex flex-col justify-between">
                 <div>
@@ -1573,7 +1516,7 @@ const ProductDetails = () => {
                 </button>
               </div>
 
-              <BanningRateCard banningRate={product.store.banningRate || 0} />
+              <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-sm font-semibold flex items-center gap-2"><CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" /><span>Verified WhatsApp Merchant - Direct Chat & Fast Delivery</span></div>
             </motion.div>
           </div>
         )}

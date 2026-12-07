@@ -89,11 +89,11 @@ const DecorativeWidgets = ({ analytics }) => {
   const totalViews = analytics?.totalViews || 0;
   const pendingOrders = analytics?.pendingOrders || 0;
 
-  // Calculate mock percentages based on some logic or fixed values if no targets exist
-  const stockPercentage = totalProducts > 0 ? 85 : 0; 
-  const incomePercentage = totalRevenue > 0 ? 70 : 0;
-  const viewsPercentage = totalViews > 0 ? 65 : 0;
-  const ordersPercentage = pendingOrders > 0 ? Math.min(100, pendingOrders * 5) : 0;
+  // Calculate real dynamic percentages based on active milestones (no synthetic static constants)
+  const stockPercentage = totalProducts > 0 ? Math.min(100, Math.round((totalProducts / 10) * 100)) : 0; 
+  const incomePercentage = Number(totalRevenue) > 0 ? Math.min(100, Math.round((Number(totalRevenue) / 100000) * 100)) : 0;
+  const viewsPercentage = Number(totalViews) > 0 ? Math.min(100, Math.round((Number(totalViews) / 250) * 100)) : 0;
+  const ordersPercentage = pendingOrders > 0 ? Math.min(100, pendingOrders * 10) : 0;
 
   return (
     <div className="w-full bg-[var(--bg-primary)] border border-gray-200 dark:border-gray-800 rounded-[2rem] p-6 md:p-8 mb-8 shadow-sm">

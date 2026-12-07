@@ -6,7 +6,9 @@ export const baseLayouts = [
   { id: 'center-stage', title: 'Center Stage', desc: 'One massive product takes center stage', archetype: 'hero', params: { showBgBlur: true } },
   { id: 'floating-circles-fashion', title: 'Fashion Circles', desc: 'Floating circular products for fashion', archetype: 'scattered', params: { shape: 'circle', theme: 'light', style: 'fashion' } },
   { id: 'floating-circles-food', title: 'Food Circles', desc: 'Floating circular products for food and beauty', archetype: 'scattered', params: { shape: 'circle', theme: 'light', style: 'food' } },
-  { id: 'floating-squares-tech', title: 'Tech Squares', desc: 'Floating square products for electronics and home', archetype: 'scattered', params: { shape: 'square', theme: 'dark', style: 'tech' } }
+  { id: 'floating-squares-tech', title: 'Tech Squares', desc: 'Floating square products for electronics and home', archetype: 'scattered', params: { shape: 'square', theme: 'dark', style: 'tech' } },
+  { id: 'resht-specials-showcase', title: 'Resht Specials Showcase', desc: 'Modern rectangular food cards with gold ratings, heart wishlist, and quick-add', archetype: 'resht-specials', params: { count: 4 } },
+  { id: 'arched-circular-showcase', title: 'Resht Food Showcase', desc: 'Modern clean food cards with gold ratings, heart wishlist, and quick-add', archetype: 'arched-circular', params: { count: 4 } }
 ];
 
 const generatedLayouts = [];

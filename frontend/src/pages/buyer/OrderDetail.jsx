@@ -4,7 +4,7 @@ import { toast } from 'react-hot-toast';
 import { useBuyerStore } from '../../store/buyerStore';
 import { Package, Truck, Clock, MapPin, CheckCircle2, AlertCircle, ArrowLeft, Navigation, Phone, MessageCircle, QrCode } from 'lucide-react';
 import { format } from 'date-fns';
-import { MapView } from '../../maps/MapView';
+import { GoogleMapProvider } from '../../maps/GoogleMapProvider';
 import { useTrackingStore } from '../../store/trackingStore';
 import { useQRStore } from '../../store/qrStore';
 import { isVideoUrl, getImageUrl } from '@/utils/imageHelpers';
@@ -266,24 +266,41 @@ const OrderDetail = () => {
             </span>
           </div>
           <div className="h-[400px] w-full relative z-0">
-            <MapView 
-              activeRoute={{
-                pickupLat: order.deliveryAssignment?.pickupLat || 6.5244,
-                pickupLng: order.deliveryAssignment?.pickupLng || 3.3792,
-                pickupAddress: 'Seller Address',
-                dropoffLat: order.deliveryAssignment?.dropoffLat || 6.5400,
-                dropoffLng: order.deliveryAssignment?.dropoffLng || 3.4000,
-                dropoffAddress: (typeof order?.shippingAddress === 'object' ? order?.shippingAddress?.street : order?.shippingAddress) || 'Delivery Address'
+            <GoogleMapProvider 
+              routeFrom={{
+                lat: order.deliveryAssignment?.pickupLat || 6.5244,
+                lng: order.deliveryAssignment?.pickupLng || 3.3792
               }}
-              couriers={Object.entries(courierLocations)
-                .filter(([cid]) => !order.deliveryAssignment || cid === order.deliveryAssignment.courierId)
-                .map(([cid, loc]) => ({
-                id: cid,
-                lat: loc.lat,
-                lng: loc.lng,
-                name: 'Dispatch Rider',
-                gpsStatus: 'ACTIVE'
-              }))} 
+              routeTo={{
+                lat: order.deliveryAssignment?.dropoffLat || 6.5400,
+                lng: order.deliveryAssignment?.dropoffLng || 3.4000
+              }}
+              markers={[
+                {
+                  id: 'pickup',
+                  lat: order.deliveryAssignment?.pickupLat || 6.5244,
+                  lng: order.deliveryAssignment?.pickupLng || 3.3792,
+                  type: 'PICKUP',
+                  popup: '<strong>📦 Pickup</strong><br/>Seller Address'
+                },
+                {
+                  id: 'dropoff',
+                  lat: order.deliveryAssignment?.dropoffLat || 6.5400,
+                  lng: order.deliveryAssignment?.dropoffLng || 3.4000,
+                  type: 'DROPOFF',
+                  popup: `<strong>🏁 Dropoff</strong><br/>${(typeof order?.shippingAddress === 'object' ? order?.shippingAddress?.street : order?.shippingAddress) || 'Delivery Address'}`
+                },
+                ...Object.entries(courierLocations)
+                  .filter(([cid]) => !order.deliveryAssignment || cid === order.deliveryAssignment.courierId)
+                  .map(([cid, loc]) => ({
+                    id: cid,
+                    lat: loc.lat,
+                    lng: loc.lng,
+                    name: 'Dispatch Rider',
+                    gpsStatus: 'ACTIVE',
+                    type: 'COURIER'
+                  }))
+              ]}
             />
           </div>
           <div className="flex gap-4 p-4 border-t border-[var(--border-color)] bg-[var(--bg-secondary)]">

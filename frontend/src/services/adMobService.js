@@ -1,7 +1,8 @@
 import { trackAdRevenue } from './revenueCatService';
 
-// Test Ad Unit ID for Android Rewarded Video
-const REWARDED_AD_UNIT_ID = 'ca-app-pub-3940256099942544/5224354917';
+const IS_DEV = Boolean(import.meta.env.DEV);
+const REWARDED_AD_UNIT_ID = import.meta.env.VITE_ADMOB_REWARDED_ID || (IS_DEV ? 'ca-app-pub-3940256099942544/5224354917' : '');
+const INTERSTITIAL_AD_UNIT_ID = import.meta.env.VITE_ADMOB_INTERSTITIAL_ID || (IS_DEV ? 'ca-app-pub-3940256099942544/1033173712' : '');
 
 // Lazy loader for native Capacitor AdMob plugin
 let nativeAdMobPromise = null;
@@ -78,10 +79,12 @@ export const initializeAdMob = async () => {
   try {
     await native.AdMob.initialize({
       requestTrackingAuthorization: true,
-      testingDevices: ['2077ef9a63d2b398840261c8221a0c9b'],
-      initializeForTesting: true,
+      ...(IS_DEV ? {
+        testingDevices: ['2077ef9a63d2b398840261c8221a0c9b'],
+        initializeForTesting: true,
+      } : {}),
     });
-    console.log("AdMob initialized successfully.");
+    if (IS_DEV) console.log("AdMob initialized successfully.");
   } catch (error) {
     console.error("AdMob initialization failed:", error);
   }
@@ -106,11 +109,16 @@ export const showRewardedAd = async (onRewardEarned) => {
     return;
   }
 
+  if (!REWARDED_AD_UNIT_ID) {
+    if (IS_DEV) console.warn('AdMob rewarded ad unit ID missing.');
+    return;
+  }
+
   try {
     const { AdMob, RewardAdPluginEvents } = native;
     const options = {
       adId: REWARDED_AD_UNIT_ID,
-      isTesting: true,
+      isTesting: IS_DEV,
     };
 
     // Prepare the ad
@@ -142,25 +150,26 @@ export const showRewardedAd = async (onRewardEarned) => {
  */
 export const showInterstitialAd = async (onDismissed) => {
   if (typeof window !== 'undefined' && (!window.Capacitor || !window.Capacitor.isNativePlatform())) {
-    console.log("Simulating Interstitial Ad on Web...");
-    await simulateAdModal('Welcome to our Store', 2000);
     if (onDismissed) onDismissed();
     return;
   }
 
   const native = await getNativeAdMob();
   if (!native) {
-    await simulateAdModal('Welcome to our Store', 2000);
+    if (onDismissed) onDismissed();
+    return;
+  }
+
+  if (!INTERSTITIAL_AD_UNIT_ID) {
     if (onDismissed) onDismissed();
     return;
   }
 
   try {
     const { AdMob } = native;
-    const INTERSTITIAL_AD_UNIT_ID = 'ca-app-pub-3940256099942544/1033173712'; // Test Unit ID
     const options = {
       adId: INTERSTITIAL_AD_UNIT_ID,
-      isTesting: true,
+      isTesting: IS_DEV,
     };
 
     await AdMob.prepareInterstitial(options);

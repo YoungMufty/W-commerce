@@ -37,6 +37,7 @@ export const ROUTES = {
   COURIER_DASHBOARD: '/courier/dashboard',
 
   // Seller
+  SELLER_PORTAL: '/seller',
   SELLER_DASHBOARD: '/seller/dashboard',
   SELLER_ORDERS: '/seller/orders',
   SELLER_PRODUCTS: '/seller/products',

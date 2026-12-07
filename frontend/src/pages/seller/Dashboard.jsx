@@ -1,26 +1,16 @@
-
 import React, { useState, useCallback } from 'react';
-import QRCode from 'react-qr-code';
-import { gxDelete } from '../../components/shared/ui/GXDialog';
-
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { apiClient as axios } from '@/utils/apiClient';
 import toast from 'react-hot-toast';
 import { 
-  BarChart2, Activity, Package, AlertCircle, ShoppingBag, 
-  Layout, MessageSquare, ShieldCheck, Zap, Users, 
-  Box, Scale, UserCheck, Target, Star, Settings, 
-  CreditCard, Truck, Menu, X, Plus, Trash2, Edit, Archive,
-  Sparkles, CheckCircle, Loader2, Megaphone
+  Layout, X, Sparkles, Loader2, Maximize2, Download, Plus, Trash2, Check, CheckCircle2, Edit3, Star, Building2, Smartphone, Banknote, MessageCircle, Lock
 } from 'lucide-react';
+import { BANK_PRESETS, BankLogoBadge, CircularBankLogoStrip, normalizeBankAccounts } from '../../components/shared/BankLogoBadge';
 import { useSellerStore } from '../../store/sellerStore';
 import { useAuthStore } from '../../store/authStore';
 import { useSocket } from '../../hooks/useSocket';
 import AddProductModal from '../../components/seller/AddProductModal';
 import EditProductModal from '../../components/seller/EditProductModal';
-import RespondToRequestModal from '../../components/seller/RespondToRequestModal';
-import RespondToDisputeModal from '../../components/seller/RespondToDisputeModal';
-import AddProductStudio from '../../components/seller/Dashboard/AddProductStudio';
 import PackingAnimationModal from '../../components/seller/PackingAnimationModal';
 import ShippingAnimationModal from '../../components/seller/ShippingAnimationModal';
 import DashboardSidebar from '../../components/seller/Dashboard/DashboardSidebar';
@@ -28,25 +18,10 @@ import DashboardHeader from '../../components/seller/Dashboard/DashboardHeader';
 import AnalyticsView from '../../components/seller/Dashboard/AnalyticsView';
 import OrdersView from '../../components/seller/Dashboard/OrdersView';
 import InventoryView from '../../components/seller/Dashboard/InventoryView';
-import WalletView from '../../components/seller/Dashboard/WalletView';
-import MessagesView from '../../components/seller/Dashboard/MessagesView';
-import VerificationView from '../../components/seller/Dashboard/VerificationView';
 import GXSkeleton from '../../components/shared/ui/GXSkeleton';
-import StoreUpgradeStudio from '../../components/seller/Dashboard/StoreUpgradeStudio';
-import RequestFreightStudio from '../../components/seller/Dashboard/RequestFreightStudio';
-import CreateFlashStudio from '../../components/seller/Dashboard/CreateFlashStudio';
-// Design Studio removed
-import ActiveCartsView from '../../components/seller/Dashboard/ActiveCartsView';
-import CouriersView from '../../components/seller/Dashboard/CouriersView';
-import FreightOffersView from '../../components/seller/Dashboard/FreightOffersView';
-import PremiumUnlockModal from '../../components/PremiumUnlockModal';
 import DesignStudio from '../../components/seller/Dashboard/DesignStudio';
-import SellerAIStudio from '../../components/seller/Dashboard/SellerAIStudio';
-import ExternalSiteStudio from '../../components/seller/Dashboard/ExternalSiteStudio';
-import SellerNegotiationControlRoom from '../../components/seller/Dashboard/SellerNegotiationControlRoom';
-import AppealDisputeStudio from '../../components/seller/Dashboard/AppealDisputeStudio';
-import AppealReviewStudio from '../../components/seller/Dashboard/AppealReviewStudio';
 import FreeBannerPickerModal from '../../components/seller/FreeBannerPickerModal';
+import FreeLogoPickerModal from '../../components/seller/FreeLogoPickerModal';
 
 // ── Error Boundary: prevents blank white screen on any render crash ───────────
 class SellerDashboardErrorBoundary extends React.Component {
@@ -75,6 +50,18 @@ class SellerDashboardErrorBoundary extends React.Component {
   }
 }
 
+const VALID_SELLER_TABS = [
+  'analytics',
+  'products',
+  'orders',
+  'design-studio',
+  'store-layout',
+  'shipping',
+  'payments',
+  'contact-social',
+  'settings',
+];
+
 const SellerDashboard = ({ initialTab }) => {
   const { logout, user } = useAuthStore();
   const navigate = useNavigate();
@@ -85,17 +72,16 @@ const SellerDashboard = ({ initialTab }) => {
     const tabParam = searchParams.get('tab');
     if (tabParam) {
       if (tabParam === 'inventory') return 'products';
-      if (['analytics', 'products', 'settings', 'orders', 'verify', 'performance'].includes(tabParam)) return tabParam;
+      if (VALID_SELLER_TABS.includes(tabParam)) return tabParam;
     }
+    if (location.pathname.includes('/seller/design-studio') || location.pathname.includes('/seller/studio-design') || location.pathname.includes('/seller/studio')) return 'design-studio';
     if (location.pathname.includes('/seller/orders') || location.pathname.includes('/seller/receipt')) return 'orders';
     if (location.pathname.includes('/seller/products') || location.pathname.includes('/seller/inventory')) return 'products';
     if (location.pathname.includes('/seller/analytics')) return 'analytics';
     if (location.pathname.includes('/seller/settings')) return 'settings';
-    if (location.pathname.includes('/seller/verify') || location.pathname.includes('/seller/verification')) return 'verify';
-    if (location.pathname.includes('/seller/performance')) return 'performance';
     if (initialTab) {
       const norm = initialTab === 'inventory' ? 'products' : initialTab;
-      if (['analytics', 'products', 'settings', 'orders', 'verify', 'performance'].includes(norm)) return norm;
+      if (VALID_SELLER_TABS.includes(norm)) return norm;
     }
     return 'analytics';
   }, [initialTab, searchParams, location.pathname]);
@@ -127,19 +113,14 @@ const SellerDashboard = ({ initialTab }) => {
     }
     navigate('/login');
   };
+
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isAddProductModalOpen, setIsAddProductModalOpen] = useState(false);
   const [isEditProductModalOpen, setIsEditProductModalOpen] = useState(false);
-  const [isCreateDealModalOpen, setIsCreateDealModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
-  const [isRespondModalOpen, setIsRespondModalOpen] = useState(false);
-  const [respondingRequest, setRespondingRequest] = useState(null);
-  const [isDisputeModalOpen, setIsDisputeModalOpen] = useState(false);
-  const [respondingDispute, setRespondingDispute] = useState(null);
-  const [isPremiumModalOpen, setIsPremiumModalOpen] = useState(false);
-  const [selectedTierToUnlock, setSelectedTierToUnlock] = useState(null);
-  const [isFreightModalOpen, setIsFreightModalOpen] = useState(false);
   const [isBannerPickerOpen, setIsBannerPickerOpen] = useState(false);
+  const [isLogoPickerOpen, setIsLogoPickerOpen] = useState(false);
+  const [maximizedBannerUrl, setMaximizedBannerUrl] = useState(null);
   
   const [portfolio, setPortfolio] = useState({ theme: 'Aura Modern', slug: '' });
   const [brandConfig, setBrandConfig] = useState({ primaryColor: '#d3d3d3', secondaryColor: '#1a1a1a', fontFamily: 'Inter', customCss: '' });
@@ -148,6 +129,15 @@ const SellerDashboard = ({ initialTab }) => {
   const [bankDetails, setBankDetails] = useState({
     bankName: '', accountNumber: '', accountName: '', routingNumber: '', bankCountry: ''
   });
+  const [editingBankId, setEditingBankId] = useState(null);
+  const [bankDraft, setBankDraft] = useState({
+    bankName: '',
+    accountNumber: '',
+    accountName: '',
+    instructions: '',
+    isDefault: false,
+  });
+  const bankHydratedRef = React.useRef(false);
   
   const [notification, setNotification] = useState({ show: false, message: '', type: 'success' });
 
@@ -157,20 +147,14 @@ const SellerDashboard = ({ initialTab }) => {
       setNotification({ show: false, message: '', type: 'success' });
     }, 4000);
   };
-
-  // Subtabs removed to reduce bloat
   
   const [packingOrder, setPackingOrder] = useState(null);
   const [shippingOrder, setShippingOrder] = useState(null);
   const { 
-    orders, products, storeConfig: fetchedStoreConfig, analytics, isLoading, error,
-    alerts, messages, toPack, packed, disputes, buyers, buyerRequests, reviews, activeCarts,
+    orders, products, storeConfig: fetchedStoreConfig, analytics, isLoading,
     fetchSellerOrders, fetchSellerProducts, fetchStoreConfig, fetchAnalytics, 
-    fetchAlerts, fulfillOrder,
-    fetchMessages, fetchPackingOrders, fetchDisputes,
-    fetchBuyers, fetchBuyerRequests, fetchReviews, fetchWalletSummary, fetchActiveCarts,
-    deleteProduct, updateStoreConfig, packOrder, restoreProduct, unlockPremiumStore, approvePaymentProof, rejectPaymentProof,
-    activeEngine, setActiveEngine
+    fetchPackingOrders, deleteProduct, updateStoreConfig, restoreProduct, 
+    approvePaymentProof, rejectPaymentProof
   } = useSellerStore();
 
   const storeConfig = fetchedStoreConfig || {};
@@ -228,28 +212,21 @@ const SellerDashboard = ({ initialTab }) => {
 
   // Real-time socket events — refresh data when buyers interact
   useSocket({
-    'order:new':         () => { fetchSellerOrders(); fetchPackingOrders(); fetchAnalytics(); },
-    'order:updated':     () => { fetchSellerOrders(); fetchAnalytics(); },
-    'dispute:new':       () => fetchDisputes(),
-    'review:new':        () => fetchReviews(),
-    'payment_proof:new': () => { showNotification('New payment proof submitted by a buyer!', 'info'); },
-    'new_notification':  () => {},
+    'order:new':              () => { fetchSellerOrders(); fetchPackingOrders(); fetchAnalytics(); },
+    'order:updated':          () => { fetchSellerOrders(); fetchAnalytics(); },
+    'order:tracking_updated': () => { fetchSellerOrders(); },
+    'product:clicked':        () => { fetchAnalytics(); fetchSellerProducts(); },
+    'seller_dashboard_update':() => { fetchAnalytics(); fetchSellerProducts(); },
+    'payment_proof:new':      () => { showNotification('New payment proof submitted by a buyer!', 'info'); },
+    'new_notification':       () => {},
   });
 
   React.useEffect(() => {
     fetchSellerProducts();
     fetchSellerOrders();
     fetchAnalytics();
-    fetchAlerts();
-    fetchMessages();
-    fetchPackingOrders();
-    fetchDisputes();
-    fetchBuyers();
-    fetchBuyerRequests();
-    fetchReviews();
     fetchStoreConfig();
-    fetchWalletSummary();
-    fetchActiveCarts();
+    fetchPackingOrders();
   }, []);
 
   React.useEffect(() => {
@@ -277,10 +254,22 @@ const SellerDashboard = ({ initialTab }) => {
       if (fetchedStoreConfig.portfolioConfig) {
         try {
           const parsed = JSON.parse(fetchedStoreConfig.portfolioConfig);
-          // setBrandConfig handles ALL parsed settings (whatsapp, call, brand, etc.)
-          // Do NOT call setStoreConfig here — it writes back to Zustand which changes
-          // fetchedStoreConfig and causes an infinite re-render loop.
-          setBrandConfig(parsed);
+          const mergedBanks = normalizeBankAccounts({
+            ...parsed,
+            bankName: fetchedStoreConfig.bankName || parsed.bankName,
+            accountNumber: fetchedStoreConfig.accountNumber || parsed.accountNumber,
+            accountName: fetchedStoreConfig.accountName || parsed.accountName,
+          });
+          setBrandConfig({
+            ...parsed,
+            bankAccounts: mergedBanks,
+            bankName: mergedBanks[0]?.bankName || parsed.bankName || fetchedStoreConfig.bankName || '',
+            accountNumber: mergedBanks[0]?.accountNumber || parsed.accountNumber || fetchedStoreConfig.accountNumber || '',
+            accountName: mergedBanks[0]?.accountName || parsed.accountName || fetchedStoreConfig.accountName || '',
+          });
+          if (parsed.supportEmail && !fetchedStoreConfig.supportEmail) {
+            setStoreConfig(prev => ({ ...prev, supportEmail: parsed.supportEmail }));
+          }
           
           if (parsed.paymentGatewayType) {
             setPaymentGateway(parsed.paymentGatewayType === 'DIRECT_BANK' ? 'Direct Bank Transfer' : parsed.paymentGatewayType);
@@ -291,6 +280,18 @@ const SellerDashboard = ({ initialTab }) => {
             bankCountry: parsed.bankCountry || prev.bankCountry
           }));
         } catch(e) { toast.error('Failed to load store data'); }
+      } else if (!bankHydratedRef.current) {
+        bankHydratedRef.current = true;
+        const mergedBanks = normalizeBankAccounts(fetchedStoreConfig);
+        if (mergedBanks.length > 0) {
+          setBrandConfig(prev => ({
+            ...prev,
+            bankAccounts: mergedBanks,
+            bankName: mergedBanks[0].bankName,
+            accountNumber: mergedBanks[0].accountNumber,
+            accountName: mergedBanks[0].accountName,
+          }));
+        }
       }
     }
   }, [fetchedStoreConfig]);
@@ -318,34 +319,57 @@ const SellerDashboard = ({ initialTab }) => {
   }, []);
 
   const commerceTabs = [
-    { id: 'analytics', label: 'Analytics', iconName: 'seller.analytics' },
-    { id: 'products', label: 'Inventory', iconName: 'seller.inventory' },
-    { id: 'settings', label: 'Settings', iconName: 'seller.settings' },
-    { id: 'orders', label: 'Create Order Receipt', iconName: 'seller.orders' },
-    { id: 'verify', label: 'Verification', iconName: 'seller.verification' },
-    { id: 'performance', label: 'Performance', iconName: 'seller.performance' },
+    { id: 'analytics', label: 'Overview & Launchpad', iconName: 'seller.analytics' },
+    { id: 'products', label: 'Inventory & Add Products', iconName: 'seller.inventory' },
+    { id: 'orders', label: 'Create Order Receipt & Orders', iconName: 'seller.orders' },
+    { id: 'design-studio', label: 'Studio Design & Theme', iconName: 'seller.palette' },
+    { id: 'store-layout', label: 'Store Layout & Receipt', iconName: 'seller.dashboard' },
+    { id: 'shipping', label: 'WhatsApp, Hours & Shipping', iconName: 'seller.messages' },
+    { id: 'payments', label: 'Payouts & Bank Accounts', iconName: 'seller.wallet' },
+    { id: 'contact-social', label: 'Contact & Social Links', iconName: 'shared.location' },
+    { id: 'settings', label: 'Store & Profile Settings', iconName: 'seller.settings' },
   ];
 
   const tabs = commerceTabs;
 
-  const handleSaveBrandConfig = async () => {
+  const handleSaveStoreConfiguration = async (successMsg = 'Configuration saved!') => {
     setIsSavingBrand(true);
+    const normalizedBanks = normalizeBankAccounts(brandConfig);
+    const primaryBank = normalizedBanks.find((b) => b.isDefault) || normalizedBanks[0] || {};
+    const nextBrandConfig = {
+      ...brandConfig,
+      bankAccounts: normalizedBanks,
+      bankName: primaryBank.bankName || brandConfig.bankName || '',
+      accountNumber: primaryBank.accountNumber || brandConfig.accountNumber || '',
+      accountName: primaryBank.accountName || brandConfig.accountName || '',
+      supportEmail: storeConfig.supportEmail || brandConfig.supportEmail || ''
+    };
     const payload = {
-      portfolioConfig: JSON.stringify({
-        ...storeConfig, // Keep whatsapp/call settings
-        ...brandConfig // Update brand settings
-      })
+      ...storeConfig,
+      bankName: nextBrandConfig.bankName || storeConfig.bankName || '',
+      accountNumber: nextBrandConfig.accountNumber || storeConfig.accountNumber || '',
+      accountName: nextBrandConfig.accountName || storeConfig.accountName || '',
+      portfolioConfig: JSON.stringify(nextBrandConfig)
     };
     const success = await updateStoreConfig(payload);
     setIsSavingBrand(false);
     if (success) {
-      showNotification('Brand Configuration saved successfully!', 'success');
-      // Update local fetch config so it persists in the frontend session
-      fetchStoreConfig();
+      showNotification(successMsg, 'success');
     } else {
-      showNotification('Failed to save brand config', 'error');
+      showNotification(useSellerStore.getState().error || 'Failed to save configuration', 'error');
     }
   };
+
+  const renderSaveButton = (label = 'Save Configuration') => (
+    <button
+      type="button"
+      disabled={isSavingBrand}
+      onClick={() => handleSaveStoreConfiguration()}
+      className="w-full bg-slate-900 dark:bg-lime-500 hover:bg-black dark:hover:bg-lime-400 text-white dark:text-slate-950 font-bold py-3 rounded-xl mt-5 transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer shadow-sm"
+    >
+      {isSavingBrand ? <><Loader2 className="animate-spin w-5 h-5" /> Saving...</> : label}
+    </button>
+  );
 
   return (
     <div className="min-h-screen bg-[var(--bg-main)] text-[var(--text-primary)] pt-20 pb-12 font-sans selection:bg-[var(--color-10-accent)] selection:text-white relative transition-colors duration-500">
@@ -375,36 +399,6 @@ const SellerDashboard = ({ initialTab }) => {
           onSuccess={handleShipSubmit} 
         />
       )}
-      
-      {isFreightModalOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-white/80 backdrop-blur-sm p-4">
-          <div className="bg-white border border-[var(--border-color)] shadow-2xl rounded-3xl w-full max-w-4xl p-6 relative flex flex-col h-[80vh] overflow-y-auto">
-            <button onClick={() => setIsFreightModalOpen(false)} className="absolute top-4 right-4 p-2 hover:bg-gray-100 rounded-full z-10"><X size={24} /></button>
-            <RequestFreightStudio onSuccess={() => setIsFreightModalOpen(false)} />
-          </div>
-        </div>
-      )}
-
-      {isPremiumModalOpen && selectedTierToUnlock && (
-        <PremiumUnlockModal 
-          isOpen={isPremiumModalOpen}
-          tier={selectedTierToUnlock} 
-          onClose={() => {
-            setIsPremiumModalOpen(false);
-            setSelectedTierToUnlock(null);
-          }} 
-          onConfirm={async (payload) => {
-            const success = await unlockPremiumStore(payload);
-            if (success) {
-              showNotification(`Successfully unlocked ${selectedTierToUnlock.name} Portfolio!`, 'success');
-              setIsPremiumModalOpen(false);
-              fetchStoreConfig();
-            } else {
-              showNotification(`Failed to unlock ${selectedTierToUnlock.name}`, 'error');
-            }
-          }} 
-        />
-      )}
 
       <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
         
@@ -416,7 +410,7 @@ const SellerDashboard = ({ initialTab }) => {
           
           {isSidebarOpen && (
             <div 
-              className="fixed inset-0 bg-white/80 backdrop-blur-sm z-40"
+              className="fixed inset-0 bg-slate-900/45 dark:bg-black/65 backdrop-blur-sm z-[55] lg:hidden"
               onClick={() => setIsSidebarOpen(false)}
             />
           )}
@@ -428,10 +422,11 @@ const SellerDashboard = ({ initialTab }) => {
             isSidebarOpen={isSidebarOpen} 
             setIsSidebarOpen={setIsSidebarOpen} 
             user={user} 
+            storeConfig={storeConfig}
             handleLogout={handleLogout} 
           />
 
-        <main className={`flex-1 glass-premium rounded-[2.5rem] p-6 lg:p-12 min-h-[750px] shadow-[var(--shadow-level-4)] border border-white/30 dark:border-white/5 relative overflow-hidden transition-all duration-500 group/main ${activeTab === 'design-studio' ? 'bg-black !border-black' : ''}`}>
+        <main className={`flex-1 glass-premium rounded-[2rem] sm:rounded-[2.5rem] p-3 sm:p-6 lg:p-12 min-h-[750px] shadow-[var(--shadow-level-4)] border relative overflow-hidden transition-all duration-500 group/main ${activeTab === 'design-studio' ? 'bg-black !border-black text-white' : 'seller-white-panel bg-white dark:bg-[#0e1218] text-slate-900 dark:text-slate-100 border-slate-200/80 dark:border-white/10'}`}>
           {isLoading && !analytics && !fetchedStoreConfig ? (
             <div className="space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
@@ -447,164 +442,59 @@ const SellerDashboard = ({ initialTab }) => {
 
             <div className="relative z-10 animate-[fadeIn_0.5s_ease-in-out]">
 
-
-
-            {activeTab === 'analytics' && (
-              <AnalyticsView analytics={analytics} performanceData={performanceData} products={products} setActiveTab={setActiveTab} />
-            )}
-
-            {activeTab === 'performance' && (() => {
-              const avgRating = parseFloat(analytics?.avgRating) || 0;
-              let tierName = 'Silver Tier';
-              let tierColors = 'from-gray-400 to-gray-300';
-              let nextTier = 'Gold';
-              let targetRating = 4.5;
-              let progress = 50;
-              let bgGlow = '';
-              let tierSimple = '';
-              
-              if (avgRating >= 4.8) {
-                tierName = 'Platinum Tier';
-                tierColors = 'from-blue-400 to-cyan-300';
-                nextTier = 'Diamond';
-                targetRating = 4.9;
-                progress = Math.min(99, ((avgRating - 4.8) / 0.1) * 100);
-              } else if (avgRating >= 4.5) {
-                tierName = 'Gold Tier';
-                tierColors = 'from-yellow-600 to-yellow-400';
-                nextTier = 'Platinum';
-                targetRating = 4.8;
-                progress = Math.min(99, ((avgRating - 4.5) / 0.3) * 100);
-                bgGlow = 'bg-yellow-500/5';
-                tierSimple = 'Gold';
-              } else {
-                progress = Math.min(99, (avgRating / 4.5) * 100);
-                tierSimple = 'Bronze';
-              }
-
+            {(() => {
+              const role = String(user?.role || '').toUpperCase();
+              if (role !== 'SELLER') return null;
+              const exp = user?.accessExpiry ? new Date(user.accessExpiry) : null;
+              const trialValid = Boolean(user?.isTrialActive && String(user?.trialStatus || '').toUpperCase() === 'ACTIVE');
+              const paidValid = Boolean(user?.hasPaidAccess && (!exp || exp > new Date()));
+              if (paidValid || trialValid) return null;
               return (
-              <div className="space-y-6 sm:space-y-8 animate-[fadeIn_0.5s_ease-in-out] max-w-full overflow-hidden relative rounded-3xl">
-                <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 relative z-10 neu-card p-6 md:p-8">
-                  <div>
-                    <h1 className="text-3xl md:text-5xl font-black text-[var(--text-main)] mb-2 tracking-tight">Performance Scale Board</h1>
-                    <p className="text-[var(--text-muted)] text-sm md:text-base font-medium">Monitor your seller tier, metrics, and unlock new benefits.</p>
-                  </div>
-                  <div className={`bg-gradient-to-r ${tierColors} px-5 py-2.5 rounded-xl flex items-center gap-2 shadow-[0_4px_15px_rgba(0,0,0,0.1)] dark:shadow-[0_4px_15px_rgba(255,255,255,0.05)] transform transition-transform hover:scale-105`}>
-                    <Star className="text-white drop-shadow-md" fill="currentColor" size={20} />
-                    <span className="font-extrabold tracking-widest uppercase text-white drop-shadow-sm">{tierName}</span>
-                  </div>
-                </div>
-
-                <div className="neu-card p-6 md:p-8 relative overflow-hidden">
-                  <div className="flex justify-between items-end mb-4 relative z-10">
+                <div className="mb-6 p-4 sm:p-5 rounded-2xl bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                      <Lock size={18} />
+                    </div>
                     <div>
-                      <h3 className="text-xl md:text-2xl font-bold text-[var(--text-main)]">Next Tier: {nextTier}</h3>
-                      <p className="text-[var(--text-muted)] text-sm mt-1 font-medium">Increase sales volume and reach a {targetRating} average rating.</p>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-3xl md:text-4xl font-black text-[var(--text-main)]">{Math.round(progress)}%</div>
-                      <p className="text-xs text-[var(--text-muted)] uppercase tracking-wider font-bold mt-1">Progress</p>
+                      <h3 className="text-sm font-black text-rose-900">Store Blocked — ₦500/Month Plan Expired</h3>
+                      <p className="text-xs text-rose-700 mt-0.5">
+                        Your public storefront is blocked and hidden from buyers until you activate your ₦500 monthly merchant subscription.
+                      </p>
                     </div>
                   </div>
-                  <div className="w-full bg-gray-200 dark:bg-gray-800 rounded-full h-4 mb-3 relative z-10 p-0.5 shadow-inner">
-                    <div className={`bg-gradient-to-r ${tierColors} h-full rounded-full shadow-[0_0_10px_rgba(0,0,0,0.2)] relative`} style={{ width: `${progress}%` }}>
-                      <div className="absolute right-0 top-0 bottom-0 w-4 bg-white/30 rounded-full animate-pulse"></div>
-                    </div>
-                  </div>
-                  <p className="text-xs text-[var(--text-muted)] text-right font-mono mt-4 font-semibold uppercase tracking-wider">Rating Performance Scaling</p>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/seller/subscription')}
+                    className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-black text-white font-black text-xs shrink-0 cursor-pointer transition shadow-sm"
+                  >
+                    Pay ₦500 / Month →
+                  </button>
                 </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                  {[
-                    { title: "Fulfillment Rate", value: `${parseFloat(analytics?.onTimeDeliveryRate || 0).toFixed(1)}%`, target: "> 95%", status: parseFloat(analytics?.onTimeDeliveryRate || 0) >= 95 ? "Excellent" : "Warning" },
-                    { title: "Average Rating", value: parseFloat(analytics?.avgRating || 0).toFixed(1), target: "> 4.5", status: parseFloat(analytics?.avgRating || 0) >= 4.5 ? "Excellent" : "Warning" },
-                    { title: "Response Rate", value: `${parseFloat(analytics?.responseRate || 0).toFixed(1)}%`, target: "> 90%", status: parseFloat(analytics?.responseRate || 0) >= 90 ? "Good" : "Warning" },
-                    { title: "Dispute Rate", value: `${parseFloat(analytics?.disputeRate || 0).toFixed(1)}%`, target: "< 2%", status: parseFloat(analytics?.disputeRate || 0) <= 2 ? "Good" : "Warning" },
-                  ].map((metric, idx) => (
-                    <div key={idx} className={`neu-card p-6 flex flex-col relative overflow-hidden transition-all hover:-translate-y-1 hover:shadow-[var(--shadow-level-3)] duration-300`}>
-                      <h4 className="text-[var(--text-muted)] text-sm font-bold mb-1 uppercase tracking-wider">{metric.title}</h4>
-                      <div className="text-3xl font-black text-[var(--text-main)] mb-4 tracking-tight">{metric.value}</div>
-                      <div className="flex justify-between items-center text-xs mt-auto">
-                        <span className="text-[var(--text-muted)] font-medium">Target: {metric.target}</span>
-                        <span className={`font-bold text-[var(--bg-primary)] px-2.5 py-1 rounded-md ${metric.status === 'Warning' ? 'bg-[var(--text-main)] opacity-80' : 'bg-[var(--text-main)]'}`}>{metric.status}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="neu-card rounded-3xl overflow-hidden">
-                  <div className="p-6 border-b border-gray-200 dark:border-gray-800 bg-[var(--bg-tertiary)] flex items-center justify-between">
-                    <h3 className="text-lg font-black text-[var(--text-main)] flex items-center gap-2"><Scale size={18} className="text-[var(--text-muted)]"/> Scale Board Benefits</h3>
-                  </div>
-                  <div className="divide-y divide-gray-200 dark:divide-gray-800">
-                    {[
-                      { tier: "Bronze", req: "0 - ₦10k Sales", ben: "Standard fees, basic support, 50 product limit", active: false, color: "text-[var(--text-muted)]" },
-                      { tier: "Silver", req: "₦10k - ₦25k Sales", ben: "Reduced fees, priority support, 200 product limit", active: false, color: "text-[var(--text-muted)]" },
-                      { tier: "Gold", req: "₦25k - ₦50k Sales", ben: "Lowest fees, dedicated manager, unlimited products, flash deal access", active: true, color: "text-[var(--text-main)]" },
-                      { tier: "Platinum", req: "₦50k+ Sales", ben: "Zero listing fees, API access, homepage featuring, early payouts", active: false, color: "text-[var(--text-muted)]" }
-                    ].map((t, idx) => (
-                      <div key={idx} className={`p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 transition-colors duration-300 ${t.active ? 'bg-[var(--bg-tertiary)]/60' : 'hover:bg-[var(--bg-tertiary)]/30'}`}>
-                        <div className="flex items-center gap-4 min-w-[200px]">
-                          <div className={`p-2.5 rounded-full border shadow-[0_2px_10px_rgba(0,0,0,0.05)] ${t.active ? `border-current ${t.color} bg-[var(--bg-primary)]` : 'border-transparent text-[var(--text-muted)] bg-[var(--bg-tertiary)]'}`}>
-                            <Star size={18} fill={t.active ? "currentColor" : "none"} className={t.active ? "drop-shadow-md" : ""} />
-                          </div>
-                          <div>
-                            <h4 className={`font-black text-lg tracking-wide ${t.active ? t.color : 'text-[var(--text-muted)]'}`}>{t.tier}</h4>
-                            <p className="text-xs text-[var(--text-muted)] font-mono font-medium mt-0.5">{t.req}</p>
-                          </div>
-                        </div>
-                        <div className="flex-1 border-l border-gray-200 dark:border-gray-800 pl-6 hidden md:block">
-                          <p className={`text-sm leading-relaxed font-medium ${t.active ? 'text-[var(--text-main)]' : 'text-[var(--text-muted)]'}`}>{t.ben}</p>
-                        </div>
-                        <div className="flex-1 block md:hidden">
-                          <p className={`text-sm leading-relaxed font-medium ${t.active ? 'text-[var(--text-main)]' : 'text-[var(--text-muted)]'}`}>{t.ben}</p>
-                        </div>
-                        {t.active && (
-                          <div className="px-4 py-1.5 bg-[var(--text-main)] text-[var(--bg-primary)] rounded-full text-xs font-black shrink-0 shadow-lg uppercase tracking-wider">
-                            Current Tier
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
               );
             })()}
+
+            {activeTab === 'analytics' && (
+              <AnalyticsView 
+                analytics={analytics} 
+                performanceData={performanceData} 
+                products={products} 
+                setActiveTab={setActiveTab}
+                onAddProduct={() => setIsAddProductModalOpen(true)}
+              />
+            )}
 
             {activeTab === 'products' && (
               <div className="space-y-6 sm:space-y-8 animate-[fadeIn_0.5s_ease-in-out] max-w-full overflow-hidden relative rounded-3xl neu-card p-6 md:p-8">
                   <InventoryView
                     products={products}
                     setIsAddProductModalOpen={() => setIsAddProductModalOpen(true)}
-                    setIsCreateDealModalOpen={setIsCreateDealModalOpen}
+                    setIsCreateDealModalOpen={() => {}}
                     setEditingProduct={setEditingProduct}
                     setIsEditProductModalOpen={setIsEditProductModalOpen}
                     deleteProduct={deleteProduct}
                     restoreProduct={restoreProduct}
                     showNotification={showNotification}
                   />
-              </div>
-            )}
-
-            {activeTab === 'inventory-alerts' && (
-              <div className="space-y-6 sm:space-y-8 animate-[fadeIn_0.5s_ease-in-out] max-w-full overflow-hidden relative rounded-3xl neu-card p-6 md:p-8">
-              <div className="space-y-6">
-                <h1 className="text-3xl font-extrabold text-[var(--text-main)] mb-2">Inventory Alerts</h1>
-                <div className="bg-[var(--bg-tertiary)] border border-gray-200 dark:border-gray-800 p-6 rounded-xl">
-                  <h3 className="font-bold text-[var(--text-main)] mb-4">Low Stock Warnings</h3>
-                  <div className="space-y-3">
-                    {alerts?.length > 0 ? alerts.map((alert, i) => (
-                      <div key={i} className="flex justify-between items-center py-3 border-b border-gray-200 dark:border-gray-800 last:border-0">
-                        <span className="text-[var(--text-main)] font-medium">{alert.message || alert.title}</span>
-                        <span className="text-[var(--text-muted)] text-sm font-bold bg-[var(--bg-primary)] px-2.5 py-1 rounded-md border border-gray-200 dark:border-gray-800 shadow-sm">{alert.severity || 'Urgent'}</span>
-                      </div>
-                    )) : (
-                      <p className="text-[var(--text-muted)] text-sm font-medium">No inventory alerts right now. Stock is healthy.</p>
-                    )}
-                  </div>
-                </div>
-              </div>
               </div>
             )}
 
@@ -622,410 +512,66 @@ const SellerDashboard = ({ initialTab }) => {
               </div>
             )}
 
-            {activeTab === 'active-carts' && (
-              <div className="space-y-6 sm:space-y-8 animate-[fadeIn_0.5s_ease-in-out] max-w-full overflow-hidden relative rounded-3xl neu-card p-6 md:p-8">
-                <ActiveCartsView
-                  activeCarts={activeCarts}
-                  onMessageBuyer={(buyer) => {
-                    setActiveTab('messages');
-                    // small delay to let the tab render, then we can set recipient
-                    setTimeout(() => window.__gxOpenChat?.(buyer), 100);
-                  }}
-                  onSendOffer={(cartGroup) => {
-                    setActiveTab('messages');
-                    setTimeout(() => window.__gxOpenOfferChat?.(cartGroup), 100);
-                  }}
-                />
-              </div>
-            )}
-
-            {activeTab === 'couriers' && (
-              <div className="space-y-6 sm:space-y-8 animate-[fadeIn_0.5s_ease-in-out] max-w-full overflow-hidden relative rounded-3xl neu-card p-6 md:p-8">
-                <CouriersView />
-              </div>
-            )}
-
-            {activeTab === 'freight-offers' && (
-              <div className="space-y-6 sm:space-y-8 animate-[fadeIn_0.5s_ease-in-out] max-w-full overflow-hidden relative rounded-3xl neu-card p-6 md:p-8">
-                <FreightOffersView />
-              </div>
-            )}
-
-            {activeTab === 'external-site' && (
-              <div className="space-y-6 sm:space-y-8 animate-[fadeIn_0.5s_ease-in-out] max-w-full overflow-hidden relative rounded-3xl neu-card p-6 md:p-8">
-                <ExternalSiteStudio 
-                  user={user} 
-                  storeConfig={storeConfig} 
-                  setActiveTab={setActiveTab}
-                  onUpgrade={() => {
-                    setSelectedTierToUnlock({ name: 'Pro', price: 99 });
-                    setIsPremiumModalOpen(true);
-                  }}
-                />
-              </div>
-            )}
-
-            {activeTab === 'studio' && (
-              <StoreUpgradeStudio
-                portfolio={portfolio}
-                setPortfolio={setPortfolio}
-                brandConfig={brandConfig}
-                setBrandConfig={setBrandConfig}
-                storeConfig={storeConfig}
-                updateStoreConfig={updateStoreConfig}
-                showNotification={showNotification}
-                useSellerStore={useSellerStore}
-                user={user}
-              />
-            )}
-
-            {activeTab === 'ai-sales-rep' && (
-              <div className="space-y-6 sm:space-y-8 animate-[fadeIn_0.5s_ease-in-out] max-w-full overflow-hidden relative rounded-3xl neu-card p-6 md:p-8">
-                <SellerNegotiationControlRoom products={products} />
-              </div>
-            )}
-
-            {activeTab === 'ai-assistant' && (
-              <SellerAIStudio products={products} />
-            )}
-
             {activeTab === 'design-studio' && (
               <DesignStudio />
             )}
 
-            {activeTab === 'messages' && (
-              <div className="bg-white/40 backdrop-blur-md border border-slate-200/50 p-8 rounded-3xl min-h-[600px] flex flex-col relative overflow-hidden shadow-sm">
-              <MessagesView messages={messages} />
-              </div>
-            )}
-
-            {activeTab === 'verify' && (
-              <div className="bg-white/40 backdrop-blur-md border border-slate-200/50 p-8 rounded-3xl min-h-[600px] flex flex-col relative overflow-hidden shadow-sm">
-              <VerificationView showNotification={showNotification} />
-              </div>
-            )}
-
-
-
-            {activeTab === 'packing' && (
-              <div className="bg-white/40 backdrop-blur-md border border-slate-200/50 p-8 rounded-3xl min-h-[600px] flex flex-col relative overflow-hidden shadow-sm">
-                <div className="space-y-6">
-                  <h1 className="text-3xl font-extrabold text-black mb-6">Packing Station</h1>
-                
-                  <h3 className="text-xl font-bold mt-4">To Pack</h3>
-                  {toPack?.length > 0 ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {toPack.map(order => (
-                        <div key={order.id} className="bg-white border border-[var(--border-color)] rounded-xl p-5">
-                          <div className="flex justify-between items-center mb-4">
-                             <h4 className="font-bold text-black text-lg">#{order.id.slice(-8).toUpperCase()}</h4>
-                             <span className="bg-gray-100 text-gray-800 px-2 py-1 rounded text-xs">Awaiting Packing</span>
-                          </div>
-                          <button onClick={() => setPackingOrder(order)} className="w-full bg-[var(--accent-gray)] text-black font-bold py-2 rounded mt-2 hover:opacity-90 transition-opacity hover:shadow-[0_0_15px_var(--accent-gray-dim)]">Mark as Packed</button>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="bg-white border border-[var(--border-color)] rounded-xl p-12 text-center">
-                      <Package size={40} className="mx-auto text-gray-600 mb-4" />
-                      <p className="text-[var(--text-muted)]">All caught up! No orders left to pack.</p>
-                    </div>
-                  )}
-
-                  <h3 className="text-xl font-bold mt-8">Packed</h3>
-                  {packed?.length > 0 ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {packed.map(order => (
-                        <div key={order.id} className="bg-white border border-[var(--border-color)] rounded-xl p-5">
-                          <div className="flex justify-between items-center mb-4">
-                            <h4 className="font-bold text-black text-lg">#{order.id.slice(-8).toUpperCase()}</h4>
-                            <span className="bg-gray-900 text-gray-700 border border-gray-400 px-2 py-1 rounded text-xs">Ready for Pickup</span>
-                          </div>
-
-                          {(order.deliveryAssignment?.pickupQrCode || order.packingConfirmationCode) && (
-                            <div className="my-4 p-4 bg-gray-50 border border-gray-200 rounded-lg flex items-center justify-between">
-                              <div>
-                                <p className="text-xs text-gray-500 uppercase font-bold tracking-wider mb-1">Pickup QR Code</p>
-                                <p className="text-3xl font-black tracking-widest text-black">{order.packingConfirmationCode || 'SCAN'}</p>
-                              </div>
-                              <div className="bg-white p-2 rounded-lg shadow-sm border border-gray-100">
-                                <QRCode value={String(order.deliveryAssignment?.pickupQrCode || order.packingConfirmationCode)} size={128} />
-                              </div>
-                            </div>
-                          )}
-
-                          <div className="flex justify-between items-center mt-2">
-                            <p className="text-sm text-[var(--text-muted)]">Carrier: GlobalX Logistics</p>
-                            <button 
-                              onClick={() => setIsFreightModalOpen(true)}
-                              className="text-xs bg-[var(--accent-gray)] hover:opacity-90 text-black px-3 py-1.5 rounded transition-colors font-bold shadow-[0_0_10px_var(--accent-gray-dim)]"
-                            >
-                              Request Global Freight
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="bg-white border border-[var(--border-color)] rounded-xl p-12 text-center">
-                      <Package size={40} className="mx-auto text-gray-600 mb-4" />
-                      <p className="text-[var(--text-muted)]">No orders have been packed yet.</p>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {activeTab === 'disputes' && (
-              <div className="bg-white/40 backdrop-blur-md border border-slate-200/50 p-6 sm:p-8 rounded-3xl min-h-[600px] flex flex-col relative overflow-hidden shadow-sm">
-                <div className="space-y-6">
-                  <div className="flex items-center justify-between gap-4 flex-wrap pb-4 border-b border-[var(--border-subtle)]">
-                    <div>
-                      <h1 className="text-2xl sm:text-3xl font-extrabold text-[var(--text-main)] tracking-tight">Disputes Resolution Center</h1>
-                      <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-1">Review active disputes raised by buyers or system flags.</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('appeal-dispute')}
-                      className="px-4 py-2.5 rounded-xl bg-[#008cff] hover:bg-[#0070cc] text-white font-bold text-xs flex items-center gap-2 transition-all shadow-md shadow-blue-500/20 cursor-pointer"
-                    >
-                      <Sparkles size={14} />
-                      <span>Submit Penalty Appeal</span>
-                    </button>
-                  </div>
-                  {disputes?.length > 0 ? (
-                    <div className="space-y-4">
-                      {disputes.map(dispute => (
-                        <div key={dispute.id} className="bg-white border border-[var(--border-color)] p-6 rounded-xl border-l-4 border-l-[#008cff]">
-                          <div className="flex justify-between items-center flex-wrap gap-4">
-                            <div>
-                              <h4 className="font-bold text-[var(--text-main)]">{dispute.reason || 'Dispute Created'}</h4>
-                              <p className="text-xs text-[var(--text-muted)] mt-1 font-mono">Order #{dispute.orderId?.slice(-8).toUpperCase()}</p>
-                              <p className="text-sm text-[var(--text-muted)] mt-2">{dispute.description}</p>
-                            </div>
-                            <div className="flex flex-col sm:flex-row items-end sm:items-center gap-2">
-                              <span className={`text-xs uppercase px-2.5 py-1 rounded-full font-bold border ${
-                                dispute.status === 'OPEN' ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20' : 
-                                'bg-[var(--bg-tertiary)] text-[var(--text-muted)] border-[var(--border-color)]'
-                              }`}>
-                                Status: {dispute.status}
-                              </span>
-                              <button 
-                                type="button"
-                                onClick={() => { setRespondingDispute(dispute); setIsDisputeModalOpen(true); }}
-                                className="text-xs bg-gray-100 px-3.5 py-2 rounded-xl text-black hover:bg-gray-200 transition-colors font-bold cursor-pointer"
-                              >
-                                Respond
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="bg-white border border-[var(--border-color)] rounded-xl p-12 text-center">
-                      <ShieldCheck size={44} className="mx-auto text-emerald-500 mb-4" />
-                      <p className="text-[var(--text-main)] text-lg font-bold">Great job! You have zero active disputes.</p>
-                      <p className="text-xs text-[var(--text-muted)] mt-1 mb-4">If an automated penalty was applied to your store due to courier delays, you can submit an appeal.</p>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('appeal-dispute')}
-                        className="px-4 py-2 rounded-xl bg-gray-100 hover:bg-[#008cff] hover:text-white text-[var(--text-main)] text-xs font-bold transition-colors border border-[var(--border-color)] cursor-pointer inline-flex items-center gap-1.5"
-                      >
-                        <Sparkles size={13} />
-                        <span>Submit Appeal to Mediation</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {activeTab === 'appeal-dispute' && (
-              <div className="neu-panel p-6 sm:p-10 rounded-3xl min-h-[600px] flex flex-col relative overflow-hidden">
-                <div className="mb-6 flex items-center justify-between gap-4 flex-wrap border-b border-[var(--border-subtle)] pb-4">
-                  <div>
-                    <h1 className="text-2xl sm:text-3xl font-extrabold text-[var(--text-main)] tracking-tight">Penalty & Dispute Appeal Studio</h1>
-                    <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-1">Submit an official appeal for courier delays, disputed orders, or compliance penalties.</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('disputes')}
-                    className="neu-button px-4 py-2 text-xs font-bold text-[var(--text-main)] flex items-center gap-1.5 cursor-pointer rounded-xl hover:text-[#008cff] transition"
-                  >
-                    <span>← View All Disputes</span>
-                  </button>
-                </div>
-                <AppealDisputeStudio onSuccess={() => setActiveTab('disputes')} />
-              </div>
-            )}
-
-            {activeTab === 'appeal-review' && (
-              <div className="neu-panel p-6 sm:p-10 rounded-3xl min-h-[600px] flex flex-col relative overflow-hidden">
-                <div className="mb-6 flex items-center justify-between gap-4 flex-wrap border-b border-[var(--border-subtle)] pb-4">
-                  <div>
-                    <h1 className="text-2xl sm:text-3xl font-extrabold text-[var(--text-main)] tracking-tight">Review Appeal Studio</h1>
-                    <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-1">Submit an appeal against unfair, abusive, or fraudulent customer reviews.</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('reviews')}
-                    className="neu-button px-4 py-2 text-xs font-bold text-[var(--text-main)] flex items-center gap-1.5 cursor-pointer rounded-xl hover:text-[#008cff] transition"
-                  >
-                    <span>← Back to Reviews</span>
-                  </button>
-                </div>
-                <AppealReviewStudio onSuccess={() => setActiveTab('reviews')} />
-              </div>
-            )}
-
-            {activeTab === 'buyers' && (
-              <div className="bg-white/40 backdrop-blur-md border border-slate-200/50 p-8 rounded-3xl min-h-[600px] flex flex-col relative overflow-hidden shadow-sm">
-              <div className="space-y-6">
-                <h1 className="text-3xl font-extrabold text-black mb-6">My Buyers</h1>
-                {buyers?.length > 0 ? (
-                  <div className="border border-[var(--border-color)] rounded-xl overflow-hidden bg-white">
-                    <table className="w-full text-left">
-                      <thead className="bg-[var(--bg-tertiary)] text-[var(--text-muted)] text-xs uppercase tracking-wider">
-                        <tr>
-                          <th className="p-4">Customer</th>
-                          <th className="p-4">Email</th>
-                          <th className="p-4">Orders</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[var(--border-color)] text-sm">
-                        {buyers.map(buyer => (
-                          <tr key={buyer.id || buyer.buyerId} className="hover:bg-[var(--bg-tertiary)] transition-colors">
-                            <td className="p-4 text-black font-medium">{buyer.name}</td>
-                            <td className="p-4 text-[var(--text-muted)] font-mono">{buyer.email}</td>
-                            <td className="p-4 text-[var(--text-muted)]">{buyer.orderCount || buyer.ordersCount || 0}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <div className="bg-white border border-[var(--border-color)] rounded-xl p-12 text-center">
-                    <UserCheck size={40} className="mx-auto text-gray-600 mb-4" />
-                    <p className="text-[var(--text-muted)]">No buyers yet. Time to market your products!</p>
-
-                  </div>
-                )}
-              </div>
-</div>
-            )}
-
-            {activeTab === 'buyer-requests' && (
-              <div className="bg-white/40 backdrop-blur-md border border-slate-200/50 p-8 rounded-3xl min-h-[600px] flex flex-col relative overflow-hidden shadow-sm">
-              <div className="space-y-6">
-                <h1 className="text-3xl font-extrabold text-black mb-6">Sourcing Requests</h1>
-                {buyerRequests?.length > 0 ? (
-                  <div className="grid gap-4 md:grid-cols-2">
-                    {buyerRequests.map(req => (
-                      <div key={req.id} className="bg-white border border-[var(--border-color)] rounded-xl p-6 flex flex-col justify-between">
-                        <div>
-                          <h4 className="font-bold text-black mb-1">{req.title || 'Product Request'}</h4>
-                          <span className="text-xs px-2 py-1 bg-[var(--bg-tertiary)] text-gray-800 rounded border border-[var(--border-color)] inline-block mb-3">{req.category}</span>
-                          <p className="text-sm text-[var(--text-muted)] mb-4 line-clamp-2">{req.description}</p>
-                          <div className="text-xs text-[var(--text-muted)] mb-4">
-                            Target Price: <span className="text-black font-mono"> ₦{req.budget}</span> | Qty: {req.quantity}
-                          </div>
-                        </div>
-                        <button 
-                          onClick={() => { setRespondingRequest(req); setIsRespondModalOpen(true); }}
-                          className="border border-[var(--accent-gray)] text-black px-4 py-2 rounded-xl text-sm hover:bg-[var(--accent-gray)] transition-colors font-bold w-full shadow-[0_0_15px_var(--accent-gray-dim)] hover-3d"
-                        >
-                          Submit Quote
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="bg-white border border-[var(--border-color)] rounded-xl p-12 text-center">
-                    <Target size={40} className="mx-auto text-gray-600 mb-4" />
-                    <p className="text-[var(--text-muted)]">No active buyer requests match your inventory right now.</p>
-
-                  </div>
-                )}
-              </div>
-</div>
-            )}
-
-            {activeTab === 'reviews' && (
-              <div className="bg-white/40 backdrop-blur-md border border-slate-200/50 p-6 sm:p-8 rounded-3xl min-h-[600px] flex flex-col relative overflow-hidden shadow-sm">
-                <div className="space-y-6">
-                  <div className="flex items-center justify-between gap-4 flex-wrap pb-4 border-b border-[var(--border-subtle)]">
-                    <div>
-                      <h1 className="text-2xl sm:text-3xl font-extrabold text-[var(--text-main)] tracking-tight">Customer Feedback</h1>
-                      <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-1">Monitor buyer reviews and appeal unjustified or defamatory ratings.</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('appeal-review')}
-                      className="px-4 py-2.5 rounded-xl border border-[var(--border-color)] hover:border-[#008cff] text-[var(--text-main)] hover:text-[#008cff] text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
-                    >
-                      <Sparkles size={14} />
-                      <span>Appeal Unfair Review</span>
-                    </button>
-                  </div>
-
-                  {reviews?.length > 0 ? (
-                    <div className="space-y-4">
-                      {reviews.map(review => (
-                        <div key={review.id} className="bg-white border border-[var(--border-color)] p-6 rounded-xl flex items-start justify-between gap-4 flex-wrap">
-                          <div className="flex-1">
-                            <div className="flex items-center gap-4 mb-2">
-                              <div className="flex text-yellow-500 gap-1">
-                                {[...Array(5)].map((_, i) => (
-                                  <Star key={i} size={16} fill={i < review.rating ? "currentColor" : "none"} className={i < review.rating ? "" : "text-gray-600"} />
-                                ))}
-                              </div>
-                              <span className="font-bold text-black">{review.title || 'Review'}</span>
-                            </div>
-                            <p className="text-sm text-[var(--text-muted)] mt-2">{review.comment}</p>
-                            <p className="text-xs text-gray-600 mt-3">- {review.user?.fullName || review.user?.name || 'Anonymous'}</p>
-                          </div>
-                          {(review.rating <= 3) && (
-                            <button
-                              type="button"
-                              onClick={() => setActiveTab('appeal-review')}
-                              className="text-xs px-3 py-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-500 hover:bg-amber-500/20 font-semibold transition-colors cursor-pointer"
-                            >
-                              Appeal Review
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="bg-white border border-[var(--border-color)] rounded-xl p-12 text-center">
-                      <Star size={40} className="mx-auto text-gray-600 mb-4" />
-                      <p className="text-[var(--text-muted)]">No reviews yet. Keep delivering great service!</p>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
             {activeTab === 'settings' && (
-              <div className="bg-white/40 backdrop-blur-md border border-slate-200/50 p-8 rounded-3xl min-h-[600px] flex flex-col relative overflow-hidden shadow-sm">
+              <>
+              <div className="bg-white/40 dark:bg-[#131822]/90 backdrop-blur-md border border-slate-200/50 dark:border-white/10 p-6 sm:p-8 rounded-3xl min-h-[600px] flex flex-col relative overflow-hidden shadow-sm">
               <div className="space-y-6 max-w-2xl">
-                <h1 className="text-3xl font-extrabold text-black mb-6">Store Settings</h1>
+                <div>
+                  <h1 className="text-2xl sm:text-3xl font-extrabold text-black dark:text-white">Store &amp; Profile Settings</h1>
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 mt-1">Manage your seller profile identity, store branding, logo, banner, and support details.</p>
+                </div>
+
+                {/* Seller Account Profile Card */}
+                <div className="p-4 rounded-2xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-11 h-11 rounded-2xl bg-slate-900 dark:bg-lime-500 text-white dark:text-slate-950 font-black text-sm flex items-center justify-center shrink-0">
+                      {(user?.fullName || storeConfig?.storeName || 'S').substring(0, 2).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate">{user?.fullName || 'Verified Seller'}</p>
+                      <p className="text-xs text-slate-500 dark:text-zinc-400 truncate">{user?.email || storeConfig?.supportEmail || 'Seller Account'}</p>
+                    </div>
+                  </div>
+                  <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${user?.isVerified ? 'bg-lime-100 dark:bg-lime-500/20 text-lime-800 dark:text-lime-300 border border-lime-300 dark:border-lime-500/35' : 'bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/35'}`}>
+                    {user?.isVerified ? 'Verified Store' : 'Pending Verification'}
+                  </span>
+                </div>
+
                 <div className="space-y-4">
                   <div>
                     <label className="block text-xs text-[var(--text-muted)] mb-1 uppercase tracking-wide">Store Display Name</label>
-                    <input type="text" value={storeConfig.storeName || ''} onChange={e => setStoreConfig({...storeConfig, storeName: e.target.value})} className="w-full bg-white border border-[var(--border-color)] rounded-lg p-3 text-black outline-none focus:border-gray-500 transition-colors" />
+                    <input type="text" value={storeConfig.storeName || ''} onChange={e => setStoreConfig({...storeConfig, storeName: e.target.value})} className="w-full bg-white dark:bg-[#0d1118] border border-[var(--border-color)] rounded-lg p-3 text-black dark:text-white outline-none focus:border-lime-500 transition-colors" />
                   </div>
                   <div>
                     <label className="block text-xs text-[var(--text-muted)] mb-1 uppercase tracking-wide">Store Description</label>
-                    <textarea value={storeConfig.description || ''} onChange={e => setStoreConfig({...storeConfig, description: e.target.value})} className="w-full bg-white border border-[var(--border-color)] rounded-lg p-3 text-black outline-none focus:border-gray-500 transition-colors min-h-[100px]" placeholder="Tell buyers about your brand..." />
+                    <textarea value={storeConfig.description || ''} onChange={e => setStoreConfig({...storeConfig, description: e.target.value})} className="w-full bg-white dark:bg-[#0d1118] border border-[var(--border-color)] rounded-lg p-3 text-black dark:text-white outline-none focus:border-lime-500 transition-colors min-h-[100px]" placeholder="Tell buyers about your brand..." />
                   </div>
                   <div>
-                    <label className="block text-xs text-[var(--text-muted)] mb-1 uppercase tracking-wide">Logo URL</label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs text-[var(--text-muted)] uppercase tracking-wide">Logo URL</label>
+                      <button
+                        type="button"
+                        onClick={() => setIsLogoPickerOpen(true)}
+                        className="text-xs font-bold text-lime-700 dark:text-lime-400 hover:text-lime-800 flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <Sparkles size={12} /> Browse 500+ Free Logos
+                      </button>
+                    </div>
                     <div className="flex items-center gap-4">
-                      {storeConfig.logoUrl ? <img src={storeConfig.logoUrl} alt="Logo" className="h-12 w-12 object-contain bg-gray-100 rounded" /> : null}
-                      <input type="text" value={storeConfig.logoUrl || ''} onChange={e => setStoreConfig({...storeConfig, logoUrl: e.target.value})} className="flex-1 bg-white border border-[var(--border-color)] rounded-lg p-3 text-black outline-none focus:border-gray-500 transition-colors" placeholder="https://..." />
-                      <label className="cursor-pointer bg-blue-600 text-white px-4 py-3 rounded-lg font-bold hover:bg-blue-700 transition">
+                      {storeConfig.logoUrl ? <img src={storeConfig.logoUrl} alt="Logo" className="h-12 w-12 object-contain bg-gray-100 dark:bg-white/10 rounded" /> : null}
+                      <input type="text" value={storeConfig.logoUrl || ''} onChange={e => setStoreConfig({...storeConfig, logoUrl: e.target.value})} className="flex-1 bg-white dark:bg-[#0d1118] border border-[var(--border-color)] rounded-lg p-3 text-black dark:text-white outline-none focus:border-lime-500 transition-colors" placeholder="https://..." />
+                      <button
+                        type="button"
+                        onClick={() => setIsLogoPickerOpen(true)}
+                        className="bg-lime-500 hover:bg-lime-400 text-slate-950 px-4 py-3 rounded-lg font-bold transition flex items-center justify-center gap-1.5 shadow-sm text-sm shrink-0 cursor-pointer"
+                      >
+                        <Sparkles size={14} /> Pick Logo
+                      </button>
+                      <label className="cursor-pointer bg-lime-500 text-slate-950 px-4 py-3 rounded-lg font-bold hover:bg-lime-400 transition">
                         Upload
                         <input type="file" className="hidden" accept="image/*" onChange={async (e) => {
                           if (e.target.files && e.target.files[0]) {
@@ -1062,7 +608,7 @@ const SellerDashboard = ({ initialTab }) => {
                     <select 
                       value={storeConfig.category || 'food'} 
                       onChange={e => setStoreConfig({...storeConfig, category: e.target.value})} 
-                      className="w-full bg-white border border-[var(--border-color)] rounded-lg p-3 text-black outline-none focus:border-gray-500 transition-colors font-medium cursor-pointer"
+                      className="w-full bg-white dark:bg-[#0d1118] border border-[var(--border-color)] rounded-lg p-3 text-black dark:text-white outline-none focus:border-lime-500 transition-colors font-medium cursor-pointer"
                     >
                       <option value="food">🍔 Food & Dining / Restaurant / Groceries</option>
                       <option value="fashion">👗 Fashion & Apparel / Boutique / Shoes</option>
@@ -1093,24 +639,30 @@ const SellerDashboard = ({ initialTab }) => {
                     </div>
                     <div className="flex flex-col gap-2">
                       {storeConfig.bannerUrl ? (
-                        <div className="relative group rounded-xl overflow-hidden border border-[var(--border-color)] bg-slate-950">
-                          <img src={storeConfig.bannerUrl} alt="Store Banner" className="h-28 w-full object-cover" />
-                          <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
+                        <div className="relative group rounded-2xl overflow-hidden border border-[var(--border-color)] bg-slate-950 shadow-md">
+                          <img 
+                            src={storeConfig.bannerUrl} 
+                            alt="Store Banner" 
+                            className="w-full aspect-[2.66/1] max-h-72 object-cover object-center transition-transform duration-300 group-hover:scale-[1.01]" 
+                          />
+                          <div className="absolute top-2.5 right-2.5 bg-black/75 backdrop-blur-md text-amber-300 text-[10px] font-black px-2.5 py-0.5 rounded-full border border-amber-400/30">
+                            1200 × 450 Full Size
+                          </div>
+                          <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() => setMaximizedBannerUrl(storeConfig.bannerUrl)}
+                              className="px-3.5 py-2 bg-slate-800/95 hover:bg-slate-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-lg border border-white/10"
+                            >
+                              <Maximize2 size={14} className="text-amber-400" /> View Full Size
+                            </button>
                             <button
                               type="button"
                               onClick={() => setIsBannerPickerOpen(true)}
-                              className="px-3 py-1.5 bg-orange-600 hover:bg-orange-500 text-white rounded-lg text-xs font-bold transition flex items-center gap-1 shadow-lg"
+                              className="px-3.5 py-2 bg-orange-600 hover:bg-orange-500 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-lg shadow-orange-600/30"
                             >
-                              <Sparkles size={13} /> Change Banner
+                              <Sparkles size={14} /> Change Banner
                             </button>
-                            <a
-                              href={storeConfig.bannerUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-1"
-                            >
-                              View Full
-                            </a>
                           </div>
                         </div>
                       ) : null}
@@ -1119,7 +671,7 @@ const SellerDashboard = ({ initialTab }) => {
                           type="text" 
                           value={storeConfig.bannerUrl || ''} 
                           onChange={e => setStoreConfig({...storeConfig, bannerUrl: e.target.value})} 
-                          className="flex-1 bg-white border border-[var(--border-color)] rounded-lg p-3 text-black outline-none focus:border-gray-500 transition-colors text-sm" 
+                          className="flex-1 bg-white dark:bg-[#0d1118] border border-[var(--border-color)] rounded-lg p-3 text-black dark:text-white outline-none focus:border-lime-500 transition-colors text-sm" 
                           placeholder="Paste image URL or browse free banners..." 
                         />
                         <div className="flex gap-2">
@@ -1161,28 +713,30 @@ const SellerDashboard = ({ initialTab }) => {
                   </div>
                   <div>
                     <label className="block text-xs text-[var(--text-muted)] mb-1 uppercase tracking-wide">Support Email</label>
-                    <input type="email" value={storeConfig.supportEmail || ''} onChange={e => setStoreConfig({...storeConfig, supportEmail: e.target.value})} className="w-full bg-white border border-[var(--border-color)] rounded-lg p-3 text-black outline-none focus:border-gray-500 transition-colors" />
+                    <input type="email" value={storeConfig.supportEmail || ''} onChange={e => setStoreConfig({...storeConfig, supportEmail: e.target.value})} className="w-full bg-white dark:bg-[#0d1118] border border-[var(--border-color)] rounded-lg p-3 text-black dark:text-white outline-none focus:border-lime-500 transition-colors" />
                   </div>
+                  {renderSaveButton('Save Store & Profile')}
+                </div>
+              </div>
+              </div>
+              </>
+            )}
+
+            {activeTab === 'store-layout' && (
+              <div className="bg-white/40 dark:bg-[#131822]/90 backdrop-blur-md border border-slate-200/50 dark:border-white/10 p-6 sm:p-8 rounded-3xl min-h-[600px] flex flex-col relative overflow-hidden shadow-sm">
+                <div className="space-y-6 max-w-2xl">
                   <div>
-                    <label className="block text-xs text-[var(--text-muted)] mb-1 uppercase tracking-wide">Shipping Origin Hub</label>
-                    <select value={storeConfig.hub || ''} onChange={e => setStoreConfig({...storeConfig, hub: e.target.value})} className="w-full bg-white border border-[var(--border-color)] rounded-lg p-3 text-black outline-none focus:border-gray-500 transition-colors">
-                      <option>Dubai, UAE (DXB)</option>
-                      <option>New York, USA (NYC)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs text-[var(--text-muted)] mb-1 uppercase tracking-wide">Base Shipping Rate ($)</label>
-                    <input type="number" value={storeConfig.directShippingRate || ''} onChange={e => setStoreConfig({...storeConfig, directShippingRate: e.target.value})} className="w-full bg-white border border-[var(--border-color)] rounded-lg p-3 text-black outline-none focus:border-gray-500 transition-colors" placeholder="e.g. 25.00" />
-                    <p className="text-xs text-gray-500 mt-1">This rate is charged for direct shipping to buyers.</p>
+                    <h1 className="text-2xl sm:text-3xl font-extrabold text-black dark:text-white">Store Layout &amp; Receipt</h1>
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 mt-1">Customize your storefront grid, banner layout, theme colors, and digital order receipt design.</p>
                   </div>
 
                   {/* Store Layout & Theme */}
-                  <div className="bg-white border border-[var(--border-color)] p-4 rounded-lg mt-4">
-                     <h3 className="text-black font-bold mb-4 border-b border-[var(--border-color)] pb-2 flex items-center gap-2"><Layout size={16}/> Store Layout & Theme</h3>
+                  <div className="bg-white dark:bg-[#161c26] border border-[var(--border-color)] p-5 rounded-2xl">
+                     <h3 className="text-black dark:text-white font-bold mb-4 border-b border-[var(--border-color)] pb-2 flex items-center gap-2"><Layout size={16}/> Store Layout & Theme</h3>
                      <div className="space-y-4">
                         <div>
                            <label className="block text-xs text-[var(--text-muted)] mb-1 uppercase tracking-wide">Product Layout</label>
-                           <select value={brandConfig.productLayout || 'grid'} onChange={e => setBrandConfig({...brandConfig, productLayout: e.target.value})} className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-lg p-3 text-black outline-none focus:border-gray-500 transition-colors">
+                           <select value={brandConfig.productLayout || 'grid'} onChange={e => setBrandConfig({...brandConfig, productLayout: e.target.value})} className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-lg p-3 text-black dark:text-white outline-none focus:border-lime-500 transition-colors">
                              <option value="grid">Grid (Standard)</option>
                              <option value="list">List View</option>
                              <option value="masonry">Masonry</option>
@@ -1190,15 +744,15 @@ const SellerDashboard = ({ initialTab }) => {
                         </div>
                         <div>
                            <label className="block text-xs text-[var(--text-muted)] mb-1 uppercase tracking-wide">Banner Layout</label>
-                           <select value={brandConfig.bannerLayout || 'standard'} onChange={e => setBrandConfig({...brandConfig, bannerLayout: e.target.value})} className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-lg p-3 text-black outline-none focus:border-gray-500 transition-colors">
+                           <select value={brandConfig.bannerLayout || 'standard'} onChange={e => setBrandConfig({...brandConfig, bannerLayout: e.target.value})} className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-lg p-3 text-black dark:text-white outline-none focus:border-lime-500 transition-colors">
                              <option value="standard">Standard (Full Width)</option>
                              <option value="split">Split (Half Banner, Half Text)</option>
                              <option value="overlay">Overlay (Text over Image)</option>
                            </select>
                         </div>
                         <div className="flex items-center mt-4">
-                           <input type="checkbox" id="showBannerWaves" checked={brandConfig.showBannerWaves !== false} onChange={e => setBrandConfig({...brandConfig, showBannerWaves: e.target.checked})} className="w-4 h-4 text-blue-600 bg-gray-100 border-gray-300 rounded focus:ring-blue-500" />
-                           <label htmlFor="showBannerWaves" className="ml-2 text-sm font-medium text-gray-900">Show Banner Waves / Curves</label>
+                           <input type="checkbox" id="showBannerWaves" checked={brandConfig.showBannerWaves !== false} onChange={e => setBrandConfig({...brandConfig, showBannerWaves: e.target.checked})} className="w-4 h-4 text-lime-700 bg-gray-100 border-gray-300 rounded focus:ring-lime-500" />
+                           <label htmlFor="showBannerWaves" className="ml-2 text-sm font-medium text-gray-900 dark:text-zinc-200">Show Banner Waves / Curves</label>
                         </div>
                         <div>
                            <label className="block text-xs text-[var(--text-muted)] mb-1 uppercase tracking-wide">Primary Theme Color</label>
@@ -1206,106 +760,656 @@ const SellerDashboard = ({ initialTab }) => {
                         </div>
                         <div>
                            <label className="block text-xs text-[var(--text-muted)] mb-1 uppercase tracking-wide">Theme Mode</label>
-                           <select value={brandConfig.themeMode || 'light'} onChange={e => setBrandConfig({...brandConfig, themeMode: e.target.value})} className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-lg p-3 text-black outline-none focus:border-gray-500 transition-colors">
+                           <select value={brandConfig.themeMode || 'light'} onChange={e => setBrandConfig({...brandConfig, themeMode: e.target.value})} className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-lg p-3 text-black dark:text-white outline-none focus:border-lime-500 transition-colors">
                              <option value="light">Light Mode</option>
                              <option value="dark">Dark Mode</option>
                            </select>
                         </div>
+
+                        {/* Seller Order Receipt Designer (Payment Successful Style) */}
+                        <div className="pt-4 border-t border-gray-100 dark:border-white/10 space-y-3">
+                           <div className="flex items-center justify-between gap-2">
+                              <h4 className="text-xs font-bold text-gray-800 dark:text-zinc-200 uppercase tracking-wide">Order Receipt Designer</h4>
+                              <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400">Payment Successful Style</span>
+                           </div>
+                           <div className="rounded-2xl bg-gradient-to-b from-emerald-500/12 via-emerald-500/5 to-white dark:to-[#121720] border border-emerald-500/20 p-4 text-center">
+                              <div className="mx-auto w-11 h-11 rounded-full bg-gradient-to-br from-emerald-400 via-emerald-500 to-green-600 shadow-[0_8px_18px_rgba(16,185,129,0.3)] flex items-center justify-center text-white mb-2">
+                                 <CheckCircle2 size={22} />
+                              </div>
+                              <p className="text-sm font-black text-slate-900 dark:text-white">Payment Successful 🎉</p>
+                              <p className="text-[11px] font-bold uppercase tracking-wider mt-0.5" style={{ color: brandConfig.receipt?.themeColor || '#059669' }}>
+                                 {brandConfig.receipt?.headerText || 'ORDER RECEIPT'}
+                              </p>
+                              <p className="text-[10px] text-slate-500 dark:text-zinc-400 mt-1 line-clamp-1">
+                                 {brandConfig.receipt?.footerText || "Thank you for your business! All orders verified by whats'app shop."}
+                              </p>
+                           </div>
+                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                              <input
+                                type="text"
+                                placeholder="Receipt Header (e.g. ORDER RECEIPT)"
+                                value={brandConfig.receipt?.headerText || ''}
+                                onChange={e => setBrandConfig({ ...brandConfig, receipt: { ...(brandConfig.receipt || {}), headerText: e.target.value } })}
+                                className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-xl p-2.5 text-black dark:text-white text-sm outline-none focus:border-emerald-500"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Receipt Footer Message"
+                                value={brandConfig.receipt?.footerText || ''}
+                                onChange={e => setBrandConfig({ ...brandConfig, receipt: { ...(brandConfig.receipt || {}), footerText: e.target.value } })}
+                                className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-xl p-2.5 text-black dark:text-white text-sm outline-none focus:border-emerald-500"
+                              />
+                              <div className="flex items-center gap-2 bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-xl px-3 py-1.5">
+                                 <span className="text-xs font-bold text-gray-600 dark:text-zinc-300">Accent</span>
+                                 <input
+                                   type="color"
+                                   value={brandConfig.receipt?.themeColor || '#059669'}
+                                   onChange={e => setBrandConfig({ ...brandConfig, receipt: { ...(brandConfig.receipt || {}), themeColor: e.target.value } })}
+                                   className="w-8 h-7 rounded cursor-pointer border-0 bg-transparent"
+                                 />
+                                 <span className="text-xs font-mono text-gray-500 dark:text-zinc-400">{brandConfig.receipt?.themeColor || '#059669'}</span>
+                              </div>
+                           </div>
+                        </div>
                      </div>
                   </div>
-                  
-                  {/* WhatsApp Integration */}
-                  <div className="bg-white border border-[var(--border-color)] p-4 rounded-lg mt-4">
-                     <h3 className="text-black font-bold mb-4 border-b border-[var(--border-color)] pb-2 flex items-center gap-2"><MessageSquare size={16}/> Contact Integrations</h3>
-                     <div className="space-y-4">
-                        <label className="flex items-center justify-between cursor-pointer">
-                           <span className="text-sm font-bold text-gray-800">Enable WhatsApp Contact</span>
-                           <input type="checkbox" checked={brandConfig.whatsappEnabled || false} onChange={e => setBrandConfig({...brandConfig, whatsappEnabled: e.target.checked})} className="accent-green-500 w-4 h-4" />
-                        </label>
-                        {brandConfig.whatsappEnabled && (
-                          <div>
-                             <label className="block text-xs text-[var(--text-muted)] mb-1 uppercase tracking-wide">WhatsApp Number (incl. country code)</label>
-                             <input type="text" placeholder="e.g. 1234567890" value={brandConfig.whatsappNumber || ''} onChange={e => setBrandConfig({...brandConfig, whatsappNumber: e.target.value})} className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-lg p-3 text-black outline-none focus:border-gray-400 transition-colors" />
-                          </div>
-                        )}
-                        
-                        <label className="flex items-center justify-between cursor-pointer pt-2">
-                           <span className="text-sm font-bold text-gray-800">Enable Call Now</span>
-                           <input type="checkbox" checked={brandConfig.callNowEnabled || false} onChange={e => setBrandConfig({...brandConfig, callNowEnabled: e.target.checked})} className="accent-blue-500 w-4 h-4" />
-                        </label>
-                        {brandConfig.callNowEnabled && (
-                          <div>
-                             <label className="block text-xs text-[var(--text-muted)] mb-1 uppercase tracking-wide">Direct Contact Number</label>
-                             <input type="text" placeholder="e.g. 1234567890" value={brandConfig.contactNumber || ''} onChange={e => setBrandConfig({...brandConfig, contactNumber: e.target.value})} className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-lg p-3 text-black outline-none focus:border-blue-500 transition-colors" />
-                          </div>
-                        )}
-                     </div>
+                  {renderSaveButton('Save Layout & Receipt')}
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'shipping' && (
+              <div className="bg-white/40 dark:bg-[#131822]/90 backdrop-blur-md border border-slate-200/50 dark:border-white/10 p-6 sm:p-8 rounded-3xl min-h-[600px] flex flex-col relative overflow-hidden shadow-sm">
+                <div className="space-y-6 max-w-2xl">
+                  <div>
+                    <h1 className="text-2xl sm:text-3xl font-extrabold text-black dark:text-white">WhatsApp, Hours &amp; Shipping</h1>
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 mt-1">Configure your WhatsApp 1-click checkout line, delivery pricing, origin hub, and operating schedule.</p>
                   </div>
 
-                  <button disabled={isSavingBrand} onClick={async () => {
-                    setIsSavingBrand(true);
-                    // Bundle the custom config into portfolioConfig
-                    const payload = {
-                       ...storeConfig,
-                       portfolioConfig: JSON.stringify({
-                         ...brandConfig
-                       })
-                    };
-                    const success = await updateStoreConfig(payload);
-                    setIsSavingBrand(false);
-                    if(success) {
-                      showNotification('Configuration saved!', 'success');
-                    } else {
-                      showNotification(useSellerStore.getState().error || 'Failed to save configuration', 'error');
-                    }
-                  }} className="w-full bg-[var(--accent-gray)] text-black font-bold py-3 rounded-lg mt-4 hover:bg-opacity-80 transition-all flex items-center justify-center gap-2 disabled:opacity-50">
-                    {isSavingBrand ? <><Loader2 className="animate-spin w-5 h-5"/> Saving...</> : 'Save Configuration'}
-                  </button>
-                </div>
+                  {/* WhatsApp Store & 1-Click Ordering Settings */}
+                  <div className="bg-white dark:bg-[#161c26] border border-[var(--border-color)] p-5 rounded-2xl shadow-sm">
+                     <h3 className="text-black dark:text-white font-extrabold mb-4 border-b border-[var(--border-color)] pb-3 flex items-center justify-between">
+                        <span className="flex items-center gap-2"><span className="text-xl">💬</span> WhatsApp 1-Click Store Settings</span>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-lime-100 dark:bg-lime-500/20 text-lime-800 dark:text-lime-300">Active</span>
+                     </h3>
+                     <div className="space-y-4">
+                        <div>
+                           <label className="block text-xs font-bold text-gray-700 dark:text-zinc-300 mb-1 uppercase tracking-wide">Seller WhatsApp Phone (with Country Code) *</label>
+                           <input 
+                             type="text" 
+                             placeholder="e.g. 2348012345678" 
+                             value={brandConfig.whatsappNumber || ''} 
+                             onChange={e => setBrandConfig({...brandConfig, whatsappNumber: e.target.value, whatsappEnabled: true})} 
+                             className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-xl p-3 text-black dark:text-white font-mono text-sm outline-none focus:border-lime-500 transition-colors" 
+                           />
+                           <p className="text-[11px] text-gray-500 dark:text-zinc-400 mt-1">Orders from your storefront cart will be compiled and launched directly to this number.</p>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                           <div>
+                              <label className="block text-xs font-bold text-gray-700 dark:text-zinc-300 mb-1 uppercase tracking-wide">Flat Delivery Fee (₦)</label>
+                              <input 
+                                type="number" 
+                                placeholder="1500" 
+                                value={brandConfig.deliveryFee || ''} 
+                                onChange={e => setBrandConfig({...brandConfig, deliveryFee: e.target.value})} 
+                                className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-xl p-3 text-black dark:text-white outline-none focus:border-lime-500 transition-colors" 
+                              />
+                           </div>
+                           <div>
+                              <label className="block text-xs font-bold text-gray-700 dark:text-zinc-300 mb-1 uppercase tracking-wide">Free Delivery Over (₦)</label>
+                              <input 
+                                type="number" 
+                                placeholder="20000" 
+                                value={brandConfig.freeDeliveryThreshold || ''} 
+                                onChange={e => setBrandConfig({...brandConfig, freeDeliveryThreshold: e.target.value})} 
+                                className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-xl p-3 text-black dark:text-white outline-none focus:border-lime-500 transition-colors" 
+                              />
+                           </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                           <div>
+                             <label className="block text-xs font-bold text-gray-700 dark:text-zinc-300 mb-1 uppercase tracking-wide">Shipping Origin Hub</label>
+                             <select value={storeConfig.hub || ''} onChange={e => setStoreConfig({...storeConfig, hub: e.target.value})} className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-xl p-3 text-black dark:text-white outline-none focus:border-lime-500 transition-colors">
+                               <option>Dubai, UAE (DXB)</option>
+                               <option>New York, USA (NYC)</option>
+                             </select>
+                           </div>
+                           <div>
+                             <label className="block text-xs font-bold text-gray-700 dark:text-zinc-300 mb-1 uppercase tracking-wide">Base Shipping Rate ($)</label>
+                             <input type="number" value={storeConfig.directShippingRate || ''} onChange={e => setStoreConfig({...storeConfig, directShippingRate: e.target.value})} className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-xl p-3 text-black dark:text-white outline-none focus:border-lime-500 transition-colors" placeholder="e.g. 25.00" />
+                           </div>
+                        </div>
+
+                        {/* Operating Hours */}
+                        <div className="pt-4 border-t border-gray-100 dark:border-white/10">
+                           <h4 className="text-xs font-bold text-gray-800 dark:text-zinc-200 uppercase tracking-wide mb-2 flex items-center gap-1.5">
+                              <span>⏰</span> Operating Hours &amp; Status
+                           </h4>
+                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                             <input 
+                               type="text" 
+                               placeholder="e.g. Mon – Sat: 9:00 AM – 7:00 PM" 
+                               value={brandConfig.operatingHoursDisplay || ''} 
+                               onChange={e => setBrandConfig({...brandConfig, operatingHoursDisplay: e.target.value})} 
+                               className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-xl p-2.5 text-black dark:text-white text-sm outline-none focus:border-lime-500" 
+                             />
+                             <input 
+                               type="text" 
+                               placeholder="Status label e.g. Open for Orders & Inquiries" 
+                               value={brandConfig.openStatusLabel || ''} 
+                               onChange={e => setBrandConfig({...brandConfig, openStatusLabel: e.target.value})} 
+                               className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-xl p-2.5 text-black dark:text-white text-sm outline-none focus:border-lime-500" 
+                             />
+                           </div>
+                        </div>
+                     </div>
+                  </div>
+                  {renderSaveButton('Save WhatsApp & Shipping')}
                 </div>
               </div>
             )}
 
             {activeTab === 'payments' && (
-              <div className="bg-white/40 backdrop-blur-md border border-slate-200/50 p-8 rounded-3xl min-h-[600px] flex flex-col relative overflow-hidden shadow-sm">
-                    <WalletView
-                      paymentGateway={paymentGateway}
-                      setPaymentGateway={setPaymentGateway}
-                      bankDetails={bankDetails}
-                      setBankDetails={setBankDetails}
-                      updateStoreConfig={updateStoreConfig}
-                      showNotification={showNotification}
-                      useSellerStore={useSellerStore}
-                    />
+              <>
+              <div className="bg-white/40 dark:bg-[#131822]/90 backdrop-blur-md border border-slate-200/50 dark:border-white/10 p-6 sm:p-8 rounded-3xl min-h-[600px] flex flex-col relative overflow-hidden shadow-sm">
+                <div className="space-y-6 max-w-2xl">
+                  <div>
+                    <h1 className="text-2xl sm:text-3xl font-extrabold text-black dark:text-white">Payouts &amp; Bank Accounts</h1>
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 mt-1">Manage buyer payment methods and multi-bank checkout transfer accounts.</p>
+                  </div>
+
+                  <div className="bg-white dark:bg-[#161c26] border border-[var(--border-color)] p-5 rounded-2xl shadow-sm space-y-5">
+                        {/* Seller Accepted Payment Methods Updater */}
+                        <div>
+                           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                              <div>
+                                <h4 className="text-xs font-extrabold text-gray-900 dark:text-white uppercase tracking-wide flex items-center gap-1.5">
+                                   <span>💳</span> Store Payment Methods
+                                </h4>
+                                <p className="text-[11px] text-gray-500 dark:text-zinc-400 mt-0.5">
+                                  Choose your primary payment method & toggle options buyers see at checkout.
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={isSavingBrand}
+                                onClick={async () => {
+                                  setIsSavingBrand(true);
+                                  const normalizedBanks = normalizeBankAccounts(brandConfig);
+                                  const primaryBank = normalizedBanks.find((b) => b.isDefault) || normalizedBanks[0] || {};
+                                  const nextBrand = {
+                                    ...brandConfig,
+                                    paymentGatewayType: brandConfig.paymentGatewayType || 'DIRECT_BANK',
+                                    paymentMethods: brandConfig.paymentMethods || {
+                                      directBank: true,
+                                      fintechTransfer: true,
+                                      cod: true,
+                                      whatsappPay: true,
+                                    },
+                                    bankAccounts: normalizedBanks,
+                                    bankName: primaryBank.bankName || brandConfig.bankName || '',
+                                    accountNumber: primaryBank.accountNumber || brandConfig.accountNumber || '',
+                                    accountName: primaryBank.accountName || brandConfig.accountName || '',
+                                  };
+                                  setBrandConfig(nextBrand);
+                                  const ok = await updateStoreConfig({
+                                    ...storeConfig,
+                                    bankName: nextBrand.bankName || storeConfig.bankName || '',
+                                    accountNumber: nextBrand.accountNumber || storeConfig.accountNumber || '',
+                                    accountName: nextBrand.accountName || storeConfig.accountName || '',
+                                    portfolioConfig: JSON.stringify(nextBrand),
+                                  });
+                                  setIsSavingBrand(false);
+                                  if (ok) showNotification('Payment methods updated successfully!', 'success');
+                                  else showNotification('Failed to save payment methods', 'error');
+                                }}
+                                className="px-3.5 py-1.5 rounded-xl bg-lime-500 hover:bg-lime-400 text-slate-950 font-extrabold text-[11px] cursor-pointer shadow-xs disabled:opacity-50"
+                              >
+                                {isSavingBrand ? 'Saving...' : 'Update Payment Method'}
+                              </button>
+                           </div>
+
+                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-3">
+                              {[
+                                { id: 'DIRECT_BANK', key: 'directBank', label: 'Direct Bank Transfer', sub: 'Access, GTBank, UBA, Zenith, First Bank', icon: Building2 },
+                                { id: 'FINTECH_TRANSFER', key: 'fintechTransfer', label: 'OPay / Moniepoint / PalmPay', sub: 'Instant Nigerian mobile wallet transfers', icon: Smartphone },
+                                { id: 'COD', key: 'cod', label: 'Cash on Delivery (COD)', sub: 'Cash or POS payment upon delivery/pickup', icon: Banknote },
+                                { id: 'WHATSAPP_DIRECT', key: 'whatsappPay', label: 'WhatsApp Direct Order', sub: 'Compile order receipt & confirm in chat', icon: MessageCircle },
+                              ].map((pm) => {
+                                const Icon = pm.icon;
+                                const methodsMap = brandConfig.paymentMethods || { directBank: true, fintechTransfer: true, cod: true, whatsappPay: true };
+                                const isEnabled = methodsMap[pm.key] !== false;
+                                const isPrimary = (brandConfig.paymentGatewayType || 'DIRECT_BANK') === pm.id;
+                                return (
+                                  <div
+                                    key={pm.id}
+                                    className={`p-3 rounded-2xl border transition-all flex items-start justify-between gap-2.5 ${
+                                      isPrimary
+                                        ? 'bg-lime-50/80 dark:bg-lime-500/15 border-lime-500 shadow-2xs'
+                                        : isEnabled
+                                        ? 'bg-slate-50/80 dark:bg-white/[0.04] border-slate-200 dark:border-white/10'
+                                        : 'bg-slate-100/60 dark:bg-white/[0.02] border-slate-200 dark:border-white/10 opacity-60'
+                                    }`}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setPaymentGateway(pm.label);
+                                        setBrandConfig((prev) => ({
+                                          ...prev,
+                                          paymentGatewayType: pm.id,
+                                          paymentMethods: {
+                                            directBank: true,
+                                            fintechTransfer: true,
+                                            cod: true,
+                                            whatsappPay: true,
+                                            ...(prev.paymentMethods || {}),
+                                            [pm.key]: true,
+                                          },
+                                        }));
+                                      }}
+                                      className="flex items-start gap-2.5 text-left min-w-0 flex-1 cursor-pointer"
+                                    >
+                                      <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                                        isPrimary ? 'bg-lime-500 text-slate-950' : 'bg-white dark:bg-white/10 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-zinc-200'
+                                      }`}>
+                                        <Icon size={15} />
+                                      </div>
+                                      <div className="min-w-0">
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                          <span className="text-xs font-extrabold text-slate-900 dark:text-white">{pm.label}</span>
+                                          {isPrimary && (
+                                            <span className="px-1.5 py-0.5 rounded-full bg-lime-500 text-slate-950 text-[9px] font-black uppercase">Primary</span>
+                                          )}
+                                        </div>
+                                        <p className="text-[10px] text-slate-500 dark:text-zinc-400 leading-tight mt-0.5">{pm.sub}</p>
+                                      </div>
+                                    </button>
+                                    <label className="inline-flex items-center cursor-pointer shrink-0 pt-0.5" title="Toggle availability for buyers">
+                                      <input
+                                        type="checkbox"
+                                        checked={isEnabled}
+                                        onChange={(e) => {
+                                          const checked = e.target.checked;
+                                          setBrandConfig((prev) => ({
+                                            ...prev,
+                                            paymentMethods: {
+                                              directBank: true,
+                                              fintechTransfer: true,
+                                              cod: true,
+                                              whatsappPay: true,
+                                              ...(prev.paymentMethods || {}),
+                                              [pm.key]: checked,
+                                            },
+                                          }));
+                                        }}
+                                        className="w-4 h-4 accent-lime-500 cursor-pointer"
+                                      />
+                                    </label>
+                                  </div>
+                                );
+                              })}
+                           </div>
+                        </div>
+
+                        {/* Multi-Bank Transfer Details Manager */}
+                        <div className="pt-4 border-t border-gray-100 dark:border-white/10">
+                           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                              <div>
+                                <h4 className="text-xs font-extrabold text-gray-900 dark:text-white uppercase tracking-wide flex items-center gap-1.5">
+                                   <span>🏦</span> Multi-Bank Transfer Checkout Accounts
+                                </h4>
+                                <p className="text-[11px] text-gray-500 dark:text-zinc-400 mt-0.5">
+                                  Add multiple banks with icons so buyers can pick whichever bank works best for direct payment.
+                                </p>
+                              </div>
+                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-lime-100 dark:bg-lime-500/20 text-lime-800 dark:text-lime-300 border border-lime-300/60 dark:border-lime-500/35">
+                                {normalizeBankAccounts(brandConfig).length} Active Bank{normalizeBankAccounts(brandConfig).length === 1 ? '' : 's'}
+                              </span>
+                           </div>
+
+                           {/* Configured Bank Accounts List */}
+                           {normalizeBankAccounts(brandConfig).length > 0 && (
+                             <div className="space-y-2.5 mb-4">
+                               {normalizeBankAccounts(brandConfig).map((acct) => (
+                                 <div
+                                   key={acct.id}
+                                   className={`p-3 rounded-2xl border flex items-center justify-between gap-3 transition-all ${
+                                     acct.isDefault
+                                       ? 'bg-lime-50/70 dark:bg-lime-500/15 border-lime-400/70 shadow-xs'
+                                       : 'bg-slate-50/80 dark:bg-white/[0.04] border-slate-200/80 dark:border-white/10'
+                                   }`}
+                                 >
+                                   <div className="flex items-center gap-3 min-w-0">
+                                     <BankLogoBadge bankName={acct.bankName} size="md" />
+                                     <div className="min-w-0">
+                                       <div className="flex items-center gap-2 flex-wrap">
+                                         <span className="font-extrabold text-sm text-slate-900 dark:text-white truncate">{acct.bankName}</span>
+                                         {acct.isDefault && (
+                                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-lime-500 text-slate-950 text-[9px] font-black uppercase tracking-wider">
+                                             <Star size={9} className="fill-slate-950" /> Default
+                                           </span>
+                                         )}
+                                       </div>
+                                       <p className="text-xs font-mono font-bold text-slate-700 dark:text-lime-400 mt-0.5">
+                                         {acct.accountNumber || 'No account number'}
+                                       </p>
+                                       <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                                         {acct.accountName || 'Account name not set'}
+                                         {acct.instructions ? ` • ${acct.instructions}` : ''}
+                                       </p>
+                                     </div>
+                                   </div>
+
+                                   <div className="flex items-center gap-1.5 shrink-0">
+                                     {!acct.isDefault && (
+                                       <button
+                                         type="button"
+                                         onClick={() => {
+                                           const updated = normalizeBankAccounts(brandConfig).map((b) => ({
+                                             ...b,
+                                             isDefault: b.id === acct.id,
+                                           }));
+                                           setBrandConfig((prev) => ({
+                                             ...prev,
+                                             bankAccounts: updated,
+                                             bankName: acct.bankName,
+                                             accountNumber: acct.accountNumber,
+                                             accountName: acct.accountName,
+                                           }));
+                                         }}
+                                         className="px-2.5 py-1 rounded-lg bg-white dark:bg-white/10 border border-slate-200 dark:border-white/15 hover:border-lime-500 text-[10px] font-bold text-slate-700 dark:text-white cursor-pointer"
+                                       >
+                                         Set Default
+                                       </button>
+                                     )}
+                                     <button
+                                       type="button"
+                                       onClick={() => {
+                                         setEditingBankId(acct.id);
+                                         setBankDraft({
+                                           bankName: acct.bankName || '',
+                                           accountNumber: acct.accountNumber || '',
+                                           accountName: acct.accountName || '',
+                                           instructions: acct.instructions || '',
+                                           isDefault: Boolean(acct.isDefault),
+                                         });
+                                       }}
+                                       className="p-1.5 rounded-lg bg-white dark:bg-white/10 border border-slate-200 dark:border-white/15 hover:border-lime-500 text-slate-700 dark:text-white cursor-pointer"
+                                       title="Edit bank account"
+                                     >
+                                       <Edit3 size={13} />
+                                     </button>
+                                     <button
+                                       type="button"
+                                       onClick={() => {
+                                         const remaining = normalizeBankAccounts(brandConfig).filter((b) => b.id !== acct.id);
+                                         if (remaining.length > 0 && !remaining.some((b) => b.isDefault)) {
+                                           remaining[0].isDefault = true;
+                                         }
+                                         const primary = remaining.find((b) => b.isDefault) || remaining[0] || {};
+                                         setBrandConfig((prev) => ({
+                                           ...prev,
+                                           bankAccounts: remaining,
+                                           bankName: primary.bankName || '',
+                                           accountNumber: primary.accountNumber || '',
+                                           accountName: primary.accountName || '',
+                                         }));
+                                         if (editingBankId === acct.id) {
+                                           setEditingBankId(null);
+                                           setBankDraft({ bankName: '', accountNumber: '', accountName: '', instructions: '', isDefault: false });
+                                         }
+                                       }}
+                                       className="p-1.5 rounded-lg bg-white dark:bg-white/10 border border-slate-200 dark:border-white/15 hover:border-rose-400 text-rose-500 cursor-pointer"
+                                       title="Remove bank account"
+                                     >
+                                       <Trash2 size={13} />
+                                     </button>
+                                   </div>
+                                 </div>
+                               ))}
+                             </div>
+                           )}
+
+                           {/* Add / Edit Bank Form with Bank Preset Icons */}
+                           <div className="p-4 rounded-2xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 space-y-3">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-700 dark:text-zinc-200">
+                                  {editingBankId ? 'Edit Bank Account' : 'Add Bank Account for Buyers'}
+                                </span>
+                                {editingBankId && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingBankId(null);
+                                      setBankDraft({ bankName: '', accountNumber: '', accountName: '', instructions: '', isDefault: false });
+                                    }}
+                                    className="text-[11px] font-bold text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                                  >
+                                    Cancel Edit
+                                  </button>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-2.5">
+                                <BankLogoBadge bankName={bankDraft.bankName} size="sm" />
+                                <input
+                                  type="text"
+                                  placeholder="Type or select Bank Name below (e.g. OPay, GTBank, Access Bank)"
+                                  value={bankDraft.bankName}
+                                  onChange={(e) => setBankDraft((d) => ({ ...d, bankName: e.target.value }))}
+                                  className="flex-1 bg-white dark:bg-[#0d1118] border border-slate-200 dark:border-white/15 rounded-xl p-2.5 text-black dark:text-white text-sm outline-none focus:border-lime-500"
+                                />
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                 <div>
+                                    <label className="block text-[11px] text-gray-600 dark:text-zinc-400 mb-1">Account Number</label>
+                                    <input 
+                                      type="text" 
+                                      placeholder="e.g. 0123456789" 
+                                      value={bankDraft.accountNumber} 
+                                      onChange={(e) => setBankDraft((d) => ({ ...d, accountNumber: e.target.value }))} 
+                                      className="w-full bg-white dark:bg-[#0d1118] border border-slate-200 dark:border-white/15 rounded-xl p-2.5 text-black dark:text-white font-mono text-sm outline-none focus:border-lime-500" 
+                                    />
+                                 </div>
+                                 <div>
+                                    <label className="block text-[11px] text-gray-600 dark:text-zinc-400 mb-1">Account Name</label>
+                                    <input 
+                                      type="text" 
+                                      placeholder="e.g. Store Official Account" 
+                                      value={bankDraft.accountName} 
+                                      onChange={(e) => setBankDraft((d) => ({ ...d, accountName: e.target.value }))} 
+                                      className="w-full bg-white dark:bg-[#0d1118] border border-slate-200 dark:border-white/15 rounded-xl p-2.5 text-black dark:text-white text-sm outline-none focus:border-lime-500" 
+                                    />
+                                 </div>
+                              </div>
+
+                              <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+                                <input
+                                  type="text"
+                                  placeholder="Optional transfer note / tag (e.g. Instant Confirm)"
+                                  value={bankDraft.instructions}
+                                  onChange={(e) => setBankDraft((d) => ({ ...d, instructions: e.target.value }))}
+                                  className="flex-1 bg-white dark:bg-[#0d1118] border border-slate-200 dark:border-white/15 rounded-xl p-2.5 text-black dark:text-white text-xs outline-none focus:border-lime-500"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!bankDraft.bankName.trim() || !bankDraft.accountNumber.trim() || !bankDraft.accountName.trim()) {
+                                      toast.error('Please enter Bank Name, Account Number, and Account Name.');
+                                      return;
+                                    }
+                                    const current = normalizeBankAccounts(brandConfig);
+                                    let nextList;
+                                    if (editingBankId) {
+                                      nextList = current.map((b) =>
+                                        b.id === editingBankId
+                                          ? {
+                                              ...b,
+                                              bankName: bankDraft.bankName.trim(),
+                                              accountNumber: bankDraft.accountNumber.trim(),
+                                              accountName: bankDraft.accountName.trim(),
+                                              instructions: bankDraft.instructions.trim(),
+                                            }
+                                          : b
+                                      );
+                                    } else {
+                                      nextList = [
+                                        ...current,
+                                        {
+                                          id: `bank-${Date.now()}`,
+                                          bankName: bankDraft.bankName.trim(),
+                                          accountNumber: bankDraft.accountNumber.trim(),
+                                          accountName: bankDraft.accountName.trim(),
+                                          instructions: bankDraft.instructions.trim(),
+                                          isDefault: current.length === 0,
+                                        },
+                                      ];
+                                    }
+                                    const primary = nextList.find((b) => b.isDefault) || nextList[0];
+                                    setBrandConfig((prev) => ({
+                                      ...prev,
+                                      bankAccounts: nextList,
+                                      bankName: primary?.bankName || prev.bankName,
+                                      accountNumber: primary?.accountNumber || prev.accountNumber,
+                                      accountName: primary?.accountName || prev.accountName,
+                                    }));
+                                    setEditingBankId(null);
+                                    setBankDraft({ bankName: '', accountNumber: '', accountName: '', instructions: '', isDefault: false });
+                                    toast.success(editingBankId ? 'Bank account updated! Click Save Configuration below.' : 'Bank account added! Click Save Configuration below.');
+                                  }}
+                                  className="px-4 py-2.5 rounded-xl bg-lime-500 hover:bg-lime-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer shrink-0 shadow-xs"
+                                >
+                                  {editingBankId ? <Check size={14} /> : <Plus size={14} />}
+                                  <span>{editingBankId ? 'Update Bank' : 'Add Bank Account'}</span>
+                                </button>
+                              </div>
+                           </div>
+                        </div>
+                  </div>
+                  {renderSaveButton('Save Payout & Bank Settings')}
+                </div>
               </div>
+
+              {/* Circular Horizontal Scrollable Nigerian Wallets & Banks Strip — placed below panels at bottom */}
+              <div className="mt-6 pt-5 border-t border-[var(--border-color)]">
+                <CircularBankLogoStrip
+                  selectedBankName={bankDraft.bankName}
+                  sellerAccounts={normalizeBankAccounts(brandConfig)}
+                  title="Supported Nigerian Wallets & Banks (Tap logo to select for Add Bank form above)"
+                  onSelectBank={(preset) => {
+                    setBankDraft((d) => ({ ...d, bankName: preset.name }));
+                    showNotification(`${preset.name} selected`, 'success');
+                  }}
+                />
+              </div>
+              </>
             )}
 
-            {activeTab === 'logistics' && (
-              <div className="bg-white/40 backdrop-blur-md border border-slate-200/50 p-8 rounded-3xl min-h-[600px] flex flex-col relative overflow-hidden shadow-sm">
-              <div className="space-y-6">
-                <h1 className="text-3xl font-extrabold text-black mb-6">Logistics & Warehousing</h1>
-                <div className="grid md:grid-cols-2 gap-6">
-                  <div className="bg-white border border-[var(--border-color)] p-6 rounded-xl border-t-4 border-t-white">
-                    <h3 className="font-bold text-black mb-2">DXB Central Hub</h3>
-                    <p className="text-sm text-[var(--text-muted)] mb-4">Your primary warehouse location.</p>
-                    <div className="flex justify-between items-center text-sm border-t border-[var(--border-color)] pt-3">
-                      <span className="text-[var(--text-muted)]">Space Used</span>
-                      <span className="font-mono text-black">42%</span>
-                    </div>
+            {activeTab === 'contact-social' && (
+              <div className="bg-white/40 dark:bg-[#131822]/90 backdrop-blur-md border border-slate-200/50 dark:border-white/10 p-6 sm:p-8 rounded-3xl min-h-[600px] flex flex-col relative overflow-hidden shadow-sm">
+                <div className="space-y-6 max-w-2xl">
+                  <div>
+                    <h1 className="text-2xl sm:text-3xl font-extrabold text-black dark:text-white">Contact &amp; Social Links</h1>
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 mt-1">Manage your public storefront Contact tab, pickup location, phone number, and social channels.</p>
                   </div>
-                  <div 
-                    onClick={() => setIsFreightModalOpen(true)}
-                    className="bg-white border border-[var(--border-color)] p-6 rounded-xl border-dashed flex flex-col justify-center items-center text-center cursor-pointer hover:bg-[var(--bg-tertiary)] transition-colors"
-                  >
-                    <Truck size={32} className="text-gray-600 mb-2" />
-                    <p className="text-sm font-bold text-black">Request Global Freight</p>
+
+                  {/* Store Contact & Location Page Settings */}
+                  <div className="bg-white dark:bg-[#161c26] border border-[var(--border-color)] p-5 rounded-2xl shadow-sm">
+                     <h3 className="text-black dark:text-white font-extrabold mb-4 border-b border-[var(--border-color)] pb-3 flex items-center justify-between">
+                        <span className="flex items-center gap-2"><span className="text-xl">📍</span> Store Contact Page Details</span>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-lime-100 dark:bg-lime-500/20 text-blue-800 dark:text-lime-300">Public Contact Tab</span>
+                     </h3>
+                     <div className="space-y-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                           <div>
+                              <label className="block text-xs font-bold text-gray-700 dark:text-zinc-300 mb-1 uppercase tracking-wide">Contact Headline</label>
+                              <input
+                                type="text"
+                                placeholder={`e.g. Get in Touch with ${storeConfig.storeName || 'Our Store'}`}
+                                value={brandConfig.contactTitle || ''}
+                                onChange={e => setBrandConfig({...brandConfig, contactTitle: e.target.value})}
+                                className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-xl p-2.5 text-black dark:text-white text-sm outline-none focus:border-lime-500"
+                              />
+                           </div>
+                           <div>
+                              <label className="block text-xs font-bold text-gray-700 dark:text-zinc-300 mb-1 uppercase tracking-wide">Direct Call Phone</label>
+                              <input
+                                type="text"
+                                placeholder="e.g. +234 801 234 5678"
+                                value={brandConfig.contactPhone || ''}
+                                onChange={e => setBrandConfig({...brandConfig, contactPhone: e.target.value})}
+                                className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-xl p-2.5 text-black dark:text-white font-mono text-sm outline-none focus:border-lime-500"
+                              />
+                           </div>
+                        </div>
+
+                        <div>
+                           <label className="block text-xs font-bold text-gray-700 dark:text-zinc-300 mb-1 uppercase tracking-wide">Contact Intro / Subtitle</label>
+                           <textarea
+                             rows={2}
+                             placeholder="e.g. Have questions about our products, sizing, or delivery? Message us directly."
+                             value={brandConfig.contactSubtitle || ''}
+                             onChange={e => setBrandConfig({...brandConfig, contactSubtitle: e.target.value})}
+                             className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-xl p-2.5 text-black dark:text-white text-sm outline-none focus:border-lime-500"
+                           />
+                        </div>
+
+                        <div>
+                           <label className="block text-xs font-bold text-gray-700 dark:text-zinc-300 mb-1 uppercase tracking-wide">Store Physical / Pickup Address</label>
+                           <input
+                             type="text"
+                             placeholder="e.g. Suite 12, Ikeja City Mall, Lagos (Leave blank for Online-Only)"
+                             value={brandConfig.contactAddress || ''}
+                             onChange={e => setBrandConfig({...brandConfig, contactAddress: e.target.value})}
+                             className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-xl p-2.5 text-black dark:text-white text-sm outline-none focus:border-lime-500"
+                           />
+                           <p className="text-[11px] text-gray-500 dark:text-zinc-400 mt-1">Displayed on your storefront Contact tab with a Google Maps directions link.</p>
+                        </div>
+
+                        <div className="pt-2 border-t border-gray-100 dark:border-white/10">
+                           <h4 className="text-xs font-bold text-gray-800 dark:text-zinc-200 uppercase tracking-wide mb-2.5">Social & Website Links (Optional)</h4>
+                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <input
+                                type="text"
+                                placeholder="Instagram handle or URL"
+                                value={brandConfig.instagramUrl || ''}
+                                onChange={e => setBrandConfig({...brandConfig, instagramUrl: e.target.value})}
+                                className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-xl p-2.5 text-black dark:text-white text-sm outline-none focus:border-lime-500"
+                              />
+                              <input
+                                type="text"
+                                placeholder="TikTok handle or URL"
+                                value={brandConfig.tiktokUrl || ''}
+                                onChange={e => setBrandConfig({...brandConfig, tiktokUrl: e.target.value})}
+                                className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-xl p-2.5 text-black dark:text-white text-sm outline-none focus:border-lime-500"
+                              />
+                              <input
+                                type="text"
+                                placeholder="X / Twitter handle or URL"
+                                value={brandConfig.twitterUrl || ''}
+                                onChange={e => setBrandConfig({...brandConfig, twitterUrl: e.target.value})}
+                                className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-xl p-2.5 text-black dark:text-white text-sm outline-none focus:border-lime-500"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Website URL (e.g. https://mystore.com)"
+                                value={brandConfig.websiteUrl || ''}
+                                onChange={e => setBrandConfig({...brandConfig, websiteUrl: e.target.value})}
+                                className="w-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-xl p-2.5 text-black dark:text-white text-sm outline-none focus:border-lime-500"
+                              />
+                           </div>
+                        </div>
+                     </div>
                   </div>
-                </div>
+
+                  {renderSaveButton('Save Contact & Social Links')}
                 </div>
               </div>
             )}
-
-
 
             </div>
           </div>
@@ -1314,14 +1418,6 @@ const SellerDashboard = ({ initialTab }) => {
       </div>
     </div>
       {/* Modals */}
-      {isCreateDealModalOpen && (
-        <div className="fixed inset-0 bg-black/80 z-[100] flex items-center justify-center p-4">
-          <div className="bg-[#fafafa] w-full max-w-2xl rounded-2xl overflow-hidden relative shadow-2xl animate-[slide-up_0.3s_ease-out]">
-            <button onClick={() => setIsCreateDealModalOpen(false)} className="absolute top-4 right-4 p-2 text-black hover:bg-gray-200 rounded-full z-[110] transition-colors"><X size={24} /></button>
-            <CreateFlashStudio onSuccess={() => setIsCreateDealModalOpen(false)} />
-          </div>
-        </div>
-      )}
       <AddProductModal 
         isOpen={isAddProductModalOpen} 
         onClose={() => setIsAddProductModalOpen(false)} 
@@ -1331,17 +1427,6 @@ const SellerDashboard = ({ initialTab }) => {
         isOpen={isEditProductModalOpen} 
         onClose={() => { setIsEditProductModalOpen(false); setEditingProduct(null); }} 
         product={editingProduct}
-      />
-      <RespondToRequestModal 
-        isOpen={isRespondModalOpen} 
-        onClose={() => { setIsRespondModalOpen(false); setRespondingRequest(null); }} 
-        request={respondingRequest}
-      />
-
-      <RespondToDisputeModal
-        isOpen={isDisputeModalOpen}
-        onClose={() => { setIsDisputeModalOpen(false); setRespondingDispute(null); }}
-        dispute={respondingDispute}
       />
 
       {/* Free Category Banner Picker Modal */}
@@ -1361,6 +1446,65 @@ const SellerDashboard = ({ initialTab }) => {
           }));
         }}
       />
+
+      {/* Free Category Logo Picker Modal */}
+      <FreeLogoPickerModal
+        isOpen={isLogoPickerOpen}
+        onClose={() => setIsLogoPickerOpen(false)}
+        currentCategory={storeConfig.category || 'food'}
+        storeName={storeConfig.storeName || 'My Store'}
+        tagline={storeConfig.description || 'Quality Store'}
+        activeLogoUrl={storeConfig.logoUrl || ''}
+        onSelectLogo={(url) => {
+          setStoreConfig(prev => ({
+            ...prev,
+            logoUrl: url
+          }));
+        }}
+      />
+      {maximizedBannerUrl && (
+        <div className="fixed inset-0 z-70 flex items-center justify-center p-3 sm:p-6 bg-black/90 backdrop-blur-md">
+          <div className="relative w-full max-w-6xl max-h-[95vh] bg-slate-900 border border-slate-700 rounded-2xl overflow-hidden shadow-2xl flex flex-col">
+            <div className="p-4 px-6 border-b border-slate-800 flex items-center justify-between bg-slate-900/95">
+              <div className="flex items-center gap-2">
+                <Maximize2 size={16} className="text-orange-400" />
+                <span className="font-bold text-white text-sm">Store Banner — Full Size Maximized</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={maximizedBannerUrl}
+                  download="store-banner.jpg"
+                  className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 border border-slate-700"
+                >
+                  <Download size={13} /> Download
+                </a>
+                <button
+                  onClick={() => setMaximizedBannerUrl(null)}
+                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-auto p-4 flex items-center justify-center bg-black/90">
+              <img
+                src={maximizedBannerUrl}
+                alt="Full Banner"
+                className="w-full h-auto max-h-[75vh] object-contain rounded-xl select-none shadow-2xl"
+              />
+            </div>
+            <div className="p-3.5 px-6 border-t border-slate-800 bg-slate-900 flex items-center justify-between text-xs text-slate-400">
+              <span>Full resolution 1200 × 450 px store banner</span>
+              <button
+                onClick={() => setMaximizedBannerUrl(null)}
+                className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-white font-bold rounded-xl"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -1372,4 +1516,3 @@ export default function SellerDashboardWithBoundary() {
     </SellerDashboardErrorBoundary>
   );
 }
-

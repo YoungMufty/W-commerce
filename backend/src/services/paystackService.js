@@ -46,7 +46,8 @@ exports.initializeTransaction = async ({
   amount,
   currency = 'NGN',
   reference,
-  metadata
+  metadata,
+  callback_url
 }) => {
   try {
     const payload = {
@@ -55,7 +56,7 @@ exports.initializeTransaction = async ({
       currency,
       reference,
       metadata: metadata || {},
-      callback_url: `${process.env.CLIENT_URL}/payment-success`
+      callback_url: callback_url || `${process.env.CLIENT_URL}/payment-success`
     };
 
     const res = await paystackRequest('transaction/initialize', 'POST', payload);

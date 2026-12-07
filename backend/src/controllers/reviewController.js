@@ -1,8 +1,15 @@
  const prisma = require('../utils/prismaClient');
- const DOMPurify = require('isomorphic-dompurify');
  const logger = require('../utils/logger');
  const reviewService = require('../services/reviewService');
  const sellerAnalyticsService = require('../services/sellerAnalyticsService');
+
+ let _domPurify = null;
+ function getDOMPurify() {
+     if (!_domPurify) {
+         _domPurify = require('isomorphic-dompurify');
+     }
+     return _domPurify;
+ }
 
 /**
  * Create a new review
@@ -50,7 +57,7 @@ exports.createReview = async (req, res) => {
         }
 
         // 3. Sanitize comment
-        const cleanComment = DOMPurify.sanitize(comment);
+        const cleanComment = getDOMPurify().sanitize(comment);
 
         // 4. Process uploaded images
         let imageUrls = [];

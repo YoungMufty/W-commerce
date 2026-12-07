@@ -1,5 +1,6 @@
 const prisma = require('../utils/prismaClient');
 const logger = require('../utils/logger');
+const { findActiveCampaignPromo, getActiveCampaignsFromStore } = require('../utils/storeCampaignPromoHelper');
 
 // Create a new promo code (Seller only)
 exports.createPromoCode = async (req, res) => {
@@ -188,6 +189,26 @@ exports.validatePromoCode = async (req, res) => {
         const promoCode = await prisma.promoCode.findFirst({ where: { code: code.toUpperCase() } });
 
         if (!promoCode) {
+            const campaignMatch = await findActiveCampaignPromo({ code, productIds: productIds || (productId ? [productId] : []) });
+            if (campaignMatch?.error) {
+                return res.status(400).json({ success: false, message: campaignMatch.error });
+            }
+            if (campaignMatch?.promo) {
+                const cp = campaignMatch.promo;
+                const total = parseFloat(orderTotal) || 0;
+                let discount = 0;
+                if (cp.discountType === 'PERCENTAGE') {
+                    discount = (total * parseFloat(cp.discountValue)) / 100;
+                } else if (cp.discountType === 'FIXED') {
+                    discount = Math.min(parseFloat(cp.discountValue), total);
+                }
+                return res.json({
+                    success: true,
+                    message: 'Campaign promo code applied successfully',
+                    discount: discount.toFixed(2),
+                    promoCode: cp
+                });
+            }
             return res.status(400).json({ success: false, message: 'Invalid promo code' });
         }
 
@@ -337,7 +358,21 @@ const getPublicPromoCodes = async (req, res) => {
             },
             select: { id: true, code: true, discountType: true, discountValue: true, expiresAt: true }
         });
-        res.json({ success: true, data: promos });
+        const store = await prisma.store.findFirst({
+            where: { OR: [{ sellerId }, { id: sellerId }] },
+            select: { id: true, sellerId: true, portfolioConfig: true }
+        });
+
+        const campaignPromos = store ? getActiveCampaignsFromStore(store).map((c) => ({
+            id: `campaign-${store.id}-${c.id}`,
+            code: String(c.promoCode || c.defaultCode || '').toUpperCase(),
+            discountType: c.benefitType === 'FREE_DELIVERY' ? 'FREE_DELIVERY' : (c.benefitType === 'FIXED' ? 'FIXED' : 'PERCENTAGE'),
+            discountValue: Number(c.discountPercent ?? c.discountValue ?? 20),
+            expiresAt: c.endsAt || null,
+            promoCard: c,
+        })).filter((c) => c.code) : [];
+
+        res.json({ success: true, data: [...promos, ...campaignPromos] });
     } catch (error) {
         logger.error(`getPublicPromoCodes error: ${error.message}`);
         res.status(500).json({ success: false, message: 'Server error' });

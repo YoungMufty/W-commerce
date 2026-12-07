@@ -1,312 +1,709 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Check, Loader2, X, Star, TrendingUp, BarChart2, Zap, Shield, ShoppingBag, Layout, Activity } from 'lucide-react';
+import {
+  Check, Loader2, Shield, ShoppingBag, Store, BarChart3,
+  MessageCircle, Sparkles, Lock, AlertTriangle, ArrowLeft,
+  ArrowRight, Calendar, CheckCircle2, CreditCard, RefreshCw,
+  X, Receipt, Palette, Download, Share2
+} from 'lucide-react';
 import { apiClient as axios } from '@/utils/apiClient';
 import { toast } from 'react-hot-toast';
 import { useAuthStore } from '../../store/authStore';
-import { useNavigate } from 'react-router-dom';
+import { useSellerStore } from '../../store/sellerStore';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { celebrate } from '../visual/CelebrationController';
-import { PlanBook } from './PlanBook';
+import { getSellerStorePath } from '../../utils/sellerAccess';
+import {
+  createSubscriptionReceiptBlob,
+  formatSubscriptionReceiptText
+} from '../../utils/subscriptionReceipt';
+
+const MONTHLY_PRICE_NGN = 500;
+const SUB_SUCCESS_STORAGE_KEY = 'openslug_last_sub_success';
+
+const PLAN_FEATURES = [
+  {
+    icon: Store,
+    title: 'Live Public Storefront',
+    desc: 'Your own branded /store link unblocked and open to buyers with customizable themes & banners.',
+    actionLabel: 'Open Storefront',
+    toKey: 'store'
+  },
+  {
+    icon: ShoppingBag,
+    title: 'Unlimited Products & Inventory',
+    desc: 'Publish unlimited catalog products, multiple gallery photos, stock tracking, and flash deals.',
+    actionLabel: 'Add Products',
+    to: '/seller/dashboard?tab=products'
+  },
+  {
+    icon: MessageCircle,
+    title: 'WhatsApp 1-Click & Bank Payouts',
+    desc: 'Receive direct WhatsApp orders and configure multi-bank transfer checkout accounts.',
+    actionLabel: 'Payout Settings',
+    to: '/seller/dashboard?tab=payments'
+  },
+  {
+    icon: Receipt,
+    title: 'Digital Order Receipts & Slips',
+    desc: 'Generate verified Payment Successful customer order receipts and manage order fulfillment.',
+    actionLabel: 'Manage Orders',
+    to: '/seller/dashboard?tab=orders'
+  },
+  {
+    icon: Palette,
+    title: 'Promo Flyers, QR & Design Studio',
+    desc: 'Design viral shareable store flyers, store QR cards, and customize your storefront layout.',
+    actionLabel: 'Design Studio',
+    to: '/seller/dashboard?tab=design-studio'
+  },
+  {
+    icon: BarChart3,
+    title: 'Live Feed & Analytics Control',
+    desc: 'Track real-time product clicks, store views, conversion value, and publish Feed drops.',
+    actionLabel: 'View Analytics',
+    to: '/seller/dashboard?tab=analytics'
+  }
+];
+
+const PaymentSuccessView = ({
+  successData,
+  monthlyPrice,
+  expiryDate,
+  myStorePath,
+  sellerName,
+  sellerEmail,
+  storeName,
+  onCloseToPlans,
+}) => {
+  const [isExporting, setIsExporting] = useState(false);
+  const displayAmount = Number(successData?.amountNgn || monthlyPrice || MONTHLY_PRICE_NGN);
+  const validUntil = successData?.accessExpiry
+    ? new Date(successData.accessExpiry)
+    : expiryDate;
+  const reference = successData?.reference || 'PAYSTACK-OK';
+
+  const receiptPayload = {
+    sellerName: sellerName || 'Verified Seller',
+    sellerEmail: sellerEmail || '',
+    storeName: storeName || 'OpenSlug Store',
+    amountNgn: displayAmount,
+    reference,
+    validUntil: validUntil ? validUntil.toISOString() : null,
+    paidAt: successData?.paidAt || new Date().toISOString(),
+    features: PLAN_FEATURES,
+  };
+
+  const handleDownloadReceipt = async () => {
+    setIsExporting(true);
+    try {
+      const blob = await createSubscriptionReceiptBlob(receiptPayload);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `openslug-subscription-receipt-${String(reference).replace(/[^a-zA-Z0-9_-]/g, '').slice(-10) || '500ngn'}.png`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      toast.success('Subscription receipt downloaded!');
+    } catch {
+      // Fallback to text receipt download
+      const text = formatSubscriptionReceiptText(receiptPayload);
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `openslug-subscription-receipt.txt`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success('Receipt downloaded!');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleShareReceipt = async () => {
+    const receiptText = formatSubscriptionReceiptText(receiptPayload);
+    try {
+      const blob = await createSubscriptionReceiptBlob(receiptPayload).catch(() => null);
+      const file = blob ? new File([blob], 'openslug-subscription-receipt.png', { type: 'image/png' }) : null;
+      if (navigator.share && file && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({
+          title: 'OpenSlug Merchant Pass Receipt',
+          text: receiptText,
+          files: [file],
+        });
+        toast.success('Receipt shared!');
+        return;
+      }
+      if (navigator.share) {
+        await navigator.share({
+          title: 'OpenSlug Merchant Pass Receipt',
+          text: receiptText,
+          url: window.location.href,
+        });
+        toast.success('Receipt shared!');
+        return;
+      }
+      await navigator.clipboard.writeText(receiptText);
+      toast.success('Receipt copied to clipboard for sharing!');
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        try {
+          await navigator.clipboard.writeText(receiptText);
+          toast.success('Receipt copied to clipboard!');
+        } catch {
+          toast.error('Unable to share receipt');
+        }
+      }
+    }
+  };
+
+  return (
+    <div className="min-h-screen app-dark-canvas bg-[var(--bg-primary)] text-[var(--text-main)] py-8 sm:py-12 px-4 sm:px-6 font-sans transition-colors duration-300">
+      <div className="max-w-3xl mx-auto space-y-6 sm:space-y-8">
+
+        {/* Top Emerald Checkmark Celebration Card */}
+        <div className="nue-glass-card rounded-3xl p-7 sm:p-10 text-center relative overflow-hidden border border-emerald-500/25 shadow-[0_24px_60px_-20px_rgba(16,185,129,0.22)]">
+          {/* Soft Radial Emerald Header Glow */}
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-52 bg-gradient-to-b from-emerald-500/18 via-emerald-500/5 to-transparent" />
+
+          {/* Close button */}
+          <button
+            type="button"
+            onClick={onCloseToPlans}
+            aria-label="Back to subscription details"
+            className="absolute top-5 right-5 w-9 h-9 rounded-full nue-glass-btn flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-main)] cursor-pointer z-10"
+          >
+            <X size={17} />
+          </button>
+
+          <div className="relative z-10 flex flex-col items-center">
+            {/* 3D Glossy Green Checkmark Circle */}
+            <div className="w-20 h-20 rounded-full bg-gradient-to-b from-emerald-400 via-emerald-500 to-green-600 shadow-[0_16px_34px_rgba(16,185,129,0.45),inset_0_2px_5px_rgba(255,255,255,0.65)] flex items-center justify-center text-white mb-6">
+              <Check size={38} strokeWidth={3.5} />
+            </div>
+
+            <h1 className="text-2xl sm:text-4xl font-black tracking-tight text-[var(--text-main)]">
+              Payment Successful 🎉
+            </h1>
+            <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-2.5 max-w-md leading-relaxed">
+              Your ₦{displayAmount.toLocaleString()} monthly merchant payment has been processed. Your store is live and all package features below are unlocked.
+            </p>
+
+            {/* Billing Summary Pills */}
+            <div className="mt-6 w-full grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-left">
+              <div className="neu-card p-3 rounded-2xl">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Plan</p>
+                <p className="text-xs font-black text-[var(--text-main)] mt-0.5 truncate">Merchant Pass</p>
+              </div>
+              <div className="neu-card p-3 rounded-2xl">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Amount Paid</p>
+                <p className="text-xs font-black text-emerald-600 dark:text-emerald-400 mt-0.5">₦{displayAmount.toLocaleString()} / mo</p>
+              </div>
+              <div className="neu-card p-3 rounded-2xl">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Valid Until</p>
+                <p className="text-xs font-black text-[var(--text-main)] mt-0.5 truncate">
+                  {validUntil ? validUntil.toLocaleDateString() : '30 Days Active'}
+                </p>
+              </div>
+              <div className="neu-card p-3 rounded-2xl">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Reference</p>
+                <p className="text-[11px] font-mono font-bold text-[var(--text-main)] mt-0.5 truncate" title={successData?.reference || 'Verified'}>
+                  {successData?.reference ? `${successData.reference.slice(0, 12)}…` : 'PAYSTACK-OK'}
+                </p>
+              </div>
+            </div>
+
+            {/* Primary & Secondary CTAs */}
+            <div className="mt-7 w-full max-w-lg flex flex-col sm:flex-row gap-3">
+              <Link
+                to="/seller/dashboard"
+                className="flex-1 py-3.5 px-6 rounded-full bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 hover:to-green-500 text-white font-black text-sm shadow-[0_10px_26px_rgba(16,185,129,0.35)] flex items-center justify-center gap-2 transition-all"
+              >
+                <span>Go to Seller Dashboard</span>
+                <ArrowRight size={16} />
+              </Link>
+              <Link
+                to={myStorePath}
+                className="py-3.5 px-5 rounded-full nue-glass-btn font-bold text-xs flex items-center justify-center gap-2"
+              >
+                <Store size={15} />
+                <span>Open Storefront</span>
+              </Link>
+            </div>
+
+            {/* Download & Share Receipt Actions */}
+            <div className="mt-3 w-full max-w-lg grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                disabled={isExporting}
+                onClick={handleDownloadReceipt}
+                className="py-3 px-4 rounded-2xl nue-glass-btn font-bold text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+              >
+                {isExporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+                <span>Download Receipt</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleShareReceipt}
+                className="py-3 px-4 rounded-2xl nue-glass-btn font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Share2 size={14} />
+                <span>Share Receipt</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Unlocked Package Access List Below */}
+        <div className="nue-glass-card rounded-3xl p-6 sm:p-8 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-color)] pb-4">
+            <div>
+              <h2 className="text-base sm:text-lg font-black tracking-tight text-[var(--text-main)]">
+                Package Access Included (Active)
+              </h2>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                Every tool unlocked with your ₦{displayAmount.toLocaleString()}/month OpenSlug Merchant Pass.
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[10px] font-black uppercase tracking-wider">
+              <CheckCircle2 size={12} />
+              <span>All 6 Modules Unlocked</span>
+            </span>
+          </div>
+
+          <div className="divide-y divide-[var(--border-color)]">
+            {PLAN_FEATURES.map((item, idx) => {
+              const Icon = item.icon;
+              const targetHref = item.toKey === 'store' ? myStorePath : item.to;
+              return (
+                <div
+                  key={idx}
+                  className="py-3.5 first:pt-1 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-500/12 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                      <Icon size={18} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="text-sm font-extrabold text-[var(--text-main)]">{item.title}</h3>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                          <Check size={10} strokeWidth={3} /> Unlocked
+                        </span>
+                      </div>
+                      <p className="text-xs text-[var(--text-muted)] mt-0.5 leading-relaxed">{item.desc}</p>
+                    </div>
+                  </div>
+
+                  {targetHref && (
+                    <Link
+                      to={targetHref}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl nue-glass-btn text-[11px] font-bold shrink-0 self-start sm:self-center"
+                    >
+                      <span>{item.actionLabel}</span>
+                      <ArrowRight size={12} />
+                    </Link>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+      </div>
+    </div>
+  );
+};
 
 const SubscriptionPlans = () => {
   const [loading, setLoading] = useState(true);
-  const [subscribingId, setSubscribingId] = useState(null);
-  const [dbPlans, setDbPlans] = useState([]);
-  const [isBookClosed, setIsBookClosed] = useState(false);
-  const [isManualMode, setIsManualMode] = useState(false);
-  
-  const { user } = useAuthStore();
-  const navigate = useNavigate();
-  
-  const currentTier = user?.subscriptionTier?.toUpperCase() || 'FREE';
-  // Normalize tier for comparison with plan names
-  const planTier = currentTier === 'FREE' || currentTier === 'NONE' ? 'BASIC' : currentTier;
+  const [isInitiating, setIsInitiating] = useState(false);
+  const [monthlyPrice, setMonthlyPrice] = useState(MONTHLY_PRICE_NGN);
+  const [planMeta, setPlanMeta] = useState(null);
+  const [paymentSuccessData, setPaymentSuccessData] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem(SUB_SUCCESS_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
 
-  // Human-readable display of current tier
-  const tierDisplayName = {
-    'FREE': 'Basic', 'NONE': 'Basic', 'BASIC': 'Basic',
-    'PRO': 'Pro', 'ULTRA': 'Ultra', 'PREMIUM': 'Premium', 'TRIAL': 'Trial'
-  }[currentTier] || currentTier;
+  const user = useAuthStore((s) => s.user);
+  const storeConfig = useSellerStore((s) => s.storeConfig);
+  const navigate = useNavigate();
+  const location = useLocation();
   const verifiedRef = useRef(null);
 
+  const isSuccessRoute = location.pathname.endsWith('/subscription/success');
+
+  const now = new Date();
+  const expiryDate = user?.accessExpiry ? new Date(user.accessExpiry) : null;
+  const isTrialValid = Boolean(
+    user?.isTrialActive &&
+      String(user?.trialStatus || '').toUpperCase() === 'ACTIVE' &&
+      (!user?.trialEndDate || new Date(user.trialEndDate) > now)
+  );
+  const isPaidValid = Boolean(user?.hasPaidAccess && (!expiryDate || expiryDate > now));
+  const isPlanActive = String(user?.role || '').toUpperCase() === 'ADMIN' || isPaidValid || isTrialValid;
+  const isPlanExpired = !isPlanActive;
+
+  const daysRemaining =
+    isPlanActive && expiryDate
+      ? Math.max(0, Math.ceil((expiryDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)))
+      : 0;
+
+  const myStorePath = getSellerStorePath(user, storeConfig);
+
   useEffect(() => {
-    const fetchPlans = async () => {
+    const fetchPlanAndStatus = async () => {
       try {
         const res = await axios.get('/api/v1/seller-plans');
-        if (res.data.success && res.data.plans?.length > 0) {
-          setDbPlans(res.data.plans);
+        if (res.data?.success) {
+          const serverPrice = Number(res.data.monthlyPriceNgn || res.data.plans?.[0]?.monthlyPriceGong || MONTHLY_PRICE_NGN);
+          setMonthlyPrice(serverPrice > 0 ? serverPrice : MONTHLY_PRICE_NGN);
+          if (res.data.plans?.[0]) setPlanMeta(res.data.plans[0]);
         }
-      } catch (error) {
-        // Error handled silently
+      } catch {
+        // Default safely to ₦500/month
       } finally {
         setLoading(false);
       }
     };
-    fetchPlans();
+    fetchPlanAndStatus();
   }, []);
 
+  // Verify Paystack return callback (?reference=... or ?trxref=...) and open Payment Successful page
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const reference = params.get('reference') || params.get('trxref') || params.get('rc_redirect');
-    
-    if (reference && verifiedRef.current !== reference) {
-      verifiedRef.current = reference;
-      const verifyPayment = async (attempts = 0) => {
-        const loadingToast = toast.loading('Verifying your payment...');
-        try {
-          const verifyRef = reference === 'true' ? 'revenuecat' : reference;
-          const res = await axios.get('/api/v1/seller-plans/verify-payment/' + verifyRef);
-          toast.dismiss(loadingToast);
-          if (res.data.success) {
-            const upgradedTier = res.data.planTier || 'new plan';
-            // Force fresh user data from server
-            await useAuthStore.getState().checkAuth();
-            celebrate('major');
-            toast.success(`🎉 Upgraded to ${upgradedTier} successfully!`, { duration: 4000 });
-            setIsBookClosed(true);
-            // Replace URL to remove reference params, then reload to reflect new tier
-            navigate('/seller/subscription', { replace: true });
-          } else {
-            toast.error('Payment could not be verified. Please contact support.');
-            navigate('/seller/subscription', { replace: true });
-          }
-        } catch (error) {
-          toast.dismiss(loadingToast);
-          if (reference === 'true' && attempts < 2) {
-            // RevenueCat Web Billing takes a moment to sync, retry
-            setTimeout(() => verifyPayment(attempts + 1), 2000);
-            return;
-          }
-          toast.error(error.response?.data?.message || 'Payment verification failed. Please try again.');
+    const reference = params.get('reference') || params.get('trxref');
+    if (!reference || verifiedRef.current === reference) return;
+
+    verifiedRef.current = reference;
+    const verifyPayment = async () => {
+      const loadingToast = toast.loading('Verifying your ₦500 monthly payment...');
+      try {
+        const res = await axios.get(`/api/v1/seller-plans/verify-payment/${encodeURIComponent(reference)}`);
+        toast.dismiss(loadingToast);
+        if (res.data?.success) {
+          await useAuthStore.getState().checkAuth();
+          celebrate('major');
+          const successPayload = {
+            reference,
+            amountNgn: MONTHLY_PRICE_NGN,
+            planTier: res.data.planTier || 'MONTHLY',
+            accessExpiry: res.data.accessExpiry || null,
+            paidAt: new Date().toISOString()
+          };
+          setPaymentSuccessData(successPayload);
+          try {
+            sessionStorage.setItem(SUB_SUCCESS_STORAGE_KEY, JSON.stringify(successPayload));
+          } catch {}
+          navigate('/seller/subscription/success', { replace: true });
+        } else {
+          toast.error(res.data?.message || 'Payment verification failed.');
           navigate('/seller/subscription', { replace: true });
         }
-      };
-
-      if (reference === 'true') {
-        setTimeout(() => verifyPayment(0), 1500);
-      } else {
-        verifyPayment(0);
+      } catch (error) {
+        toast.dismiss(loadingToast);
+        toast.error(error.response?.data?.message || 'Could not verify Paystack payment.');
+        navigate('/seller/subscription', { replace: true });
       }
-    }
+    };
+
+    verifyPayment();
   }, [navigate]);
 
-  const handleSubscribe = async (planName, planId) => {
-    if (planTier === planName.toUpperCase()) {
-      toast('You are already on this plan!', { icon: 'ℹ️' });
-      return;
-    }
-    
-    setSubscribingId(planId || planName);
-    const loadingToast = toast.loading(`Assigning ${planName} plan...`);
+  const handlePayMonthlyPlan = async () => {
+    setIsInitiating(true);
+    const loadingToast = toast.loading(`Initializing ₦${monthlyPrice.toLocaleString()} Paystack checkout...`);
     try {
-      // Direct upgrade endpoint assigns plan immediately in DB without requiring any payment
-      const res = await axios.post('/api/v1/seller-plans/direct-upgrade', { planName });
+      const res = await axios.post('/api/v1/seller-plans/initiate-payment', {
+        planId: planMeta?.id,
+        planName: 'MONTHLY',
+        callback_url: `${window.location.origin}/seller/subscription`
+      });
       toast.dismiss(loadingToast);
-      if (res.data?.success) {
-        // Refresh user state immediately from backend
-        await useAuthStore.getState().checkAuth();
-        celebrate('major');
-        toast.success(`🎉 You are now on the ${planName} plan!`, { duration: 4000 });
-        setIsBookClosed(true);
-        // Automatically reopen after brief celebration animation so user can explore
-        setTimeout(() => {
-          setIsBookClosed(false);
-        }, 3500);
-      } else {
-        toast.error(res.data?.message || 'Failed to assign plan');
+
+      if (res.data?.success && res.data?.authorization_url) {
+        window.location.href = res.data.authorization_url;
+        return;
       }
+      toast.error(res.data?.message || 'Unable to start Paystack payment');
     } catch (error) {
       toast.dismiss(loadingToast);
-      toast.error(error.response?.data?.message || 'Failed to assign plan');
+      toast.error(error.response?.data?.message || 'Payment gateway unavailable. Please try again.');
     } finally {
-      setSubscribingId(null);
+      setIsInitiating(false);
     }
   };
 
-  const defaultPlans = [
-    {
-      name: 'Basic',
-      subtitle: 'Perfect for getting started',
-      price: 0,
-      displayPrice: '₦0',
-      features: ['Create your store', 'Add up to 10 products', 'Receive and manage orders', 'Basic analytics', 'Standard support'],
-      buttonText: 'Continue Basic',
-      cardStyle: 'bg-white/10 backdrop-blur-[24px] border-white/10 text-white shadow-[0_0_5px_#ffffff]',
-      buttonStyle: 'bg-white/5 border border-white/10 text-white hover:bg-white/10',
-    },
-    {
-      name: 'Pro',
-      subtitle: 'For growing businesses',
-      price: 1500,
-      displayPrice: '₦1,500',
-      features: ['Unlimited products', 'Advanced analytics', 'Flash sales & promotions', 'Custom store branding', 'Priority support'],
-      buttonText: 'Start Pro Plan',
-      cardStyle: 'bg-white/10 backdrop-blur-[24px] border-white/30 text-white shadow-[0_0_10px_#ffffff] scale-[1.02] relative z-10',
-      buttonStyle: 'bg-white text-black hover:bg-gray-200 shadow-[0_0_5px_#ffffff]',
-    },
-    {
-      name: 'Premium',
-      subtitle: 'For growing businesses & enterprises',
-      price: 3500,
-      displayPrice: '₦3,500',
-      features: ['Unlimited products', 'Advanced analytics', 'Flash sales & promotions', 'Custom store branding', 'AI product recommendations', 'Premium portfolio & design', 'Dedicated account manager', 'Priority support'],
-      buttonText: 'Start Premium Plan',
-      cardStyle: 'bg-white/10 backdrop-blur-[24px] border-white/30 text-white shadow-[0_0_10px_#ffffff] scale-[1.02] relative z-10',
-      buttonStyle: 'bg-white text-black hover:bg-gray-200 shadow-[0_0_5px_#ffffff]',
-      isPopular: true,
-    }
-  ];
-
-  const plansToDisplay = defaultPlans.map(dp => {
-    const dbMatch = dbPlans.find(db => db?.name?.toLowerCase() === dp.name.toLowerCase());
-    const isCurrentPlan = planTier === dp.name.toUpperCase();
-    const rawPrice = dbMatch?.monthlyPriceGong != null ? Number(dbMatch.monthlyPriceGong) : dp.price;
-    const formattedPrice = rawPrice === 0 ? '₦0' : `₦${rawPrice.toLocaleString()}`;
-    
-    return {
-      ...dp,
-      id: dbMatch?.id || dp.name,
-      displayPrice: formattedPrice,
-      buttonText: isCurrentPlan ? 'Current Plan' : dp.buttonText,
-    };
-  });
-
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0a0a0a] flex items-center justify-center">
-        <Loader2 className="w-10 h-10 text-white animate-spin" />
+      <div className="min-h-screen app-dark-canvas bg-[var(--bg-primary)] flex items-center justify-center">
+        <Loader2 className="w-9 h-9 text-[var(--text-main)] animate-spin" />
       </div>
     );
   }
 
+  if (isSuccessRoute && (paymentSuccessData || isPlanActive)) {
+    return (
+      <PaymentSuccessView
+        successData={paymentSuccessData || { amountNgn: monthlyPrice, accessExpiry: expiryDate?.toISOString() }}
+        monthlyPrice={monthlyPrice}
+        expiryDate={expiryDate}
+        myStorePath={myStorePath}
+        sellerName={user?.fullName || 'Verified Seller'}
+        sellerEmail={user?.email || ''}
+        storeName={storeConfig?.storeName || user?.storeName || 'OpenSlug Store'}
+        onCloseToPlans={() => {
+          setPaymentSuccessData(null);
+          try {
+            sessionStorage.removeItem(SUB_SUCCESS_STORAGE_KEY);
+          } catch {}
+          navigate('/seller/subscription', { replace: true });
+        }}
+      />
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white py-12 px-4 md:px-8 font-sans overflow-x-hidden relative">
-      {/* Background gradients */}
-      <div className="fixed top-0 left-0 w-full h-full overflow-hidden pointer-events-none z-0">
-      </div>
+    <div className="min-h-screen app-dark-canvas bg-[var(--bg-primary)] text-[var(--text-main)] py-8 sm:py-12 px-4 sm:px-6 font-sans transition-colors duration-300">
+      <div className="max-w-5xl mx-auto space-y-6 sm:space-y-8">
 
-      <div className="max-w-6xl mx-auto relative z-10 space-y-8">
-        
-        {/* Header Section */}
-        <div className="bg-white/10 backdrop-blur-[24px] rounded-3xl p-8 border border-white/10 shadow-[0_0_5px_#ffffff] flex flex-col md:flex-row justify-between items-start md:items-center gap-8 relative overflow-hidden">
-          <div className="max-w-xl z-10">
-            <div className="inline-flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/20 rounded-full px-3 py-1 mb-6 text-[10px] font-bold tracking-wider text-emerald-400">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-              PAYSTACK SECURED
-            </div>
-            <h1 className="text-4xl md:text-5xl font-extrabold mb-4 tracking-tight leading-tight">Choose Your<br/>Subscription Plan</h1>
-            <p className="text-gray-400 text-sm md:text-base max-w-sm">Unlock premium features and take your W-Commerce experience to the next level.</p>
+        {/* Top Back Navigation */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Link
+            to="/seller/dashboard"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl nue-glass-btn text-xs font-bold transition-all"
+          >
+            <ArrowLeft size={15} />
+            <span>Back to Seller Dashboard</span>
+          </Link>
+
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full nue-glass-pill text-[11px] font-black tracking-wider uppercase">
+            <span className={`w-2 h-2 rounded-full ${isPlanActive ? 'bg-lime-500 animate-pulse' : 'bg-rose-500 animate-pulse'}`} />
+            <span>{isPlanActive ? 'Store Live · Active Plan' : 'Store Blocked · Plan Expired'}</span>
           </div>
-
-          <div className="flex gap-4 md:gap-6 flex-wrap z-10">
-            {[
-              { icon: TrendingUp, label: 'More Products & Sales' },
-              { icon: BarChart2, label: 'Advanced Analytics' },
-              { icon: Zap, label: 'AI Tools & Automation' },
-              { icon: Shield, label: 'Priority Support' },
-            ].map((feat, i) => (
-              <div key={i} className="flex flex-col items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center">
-                  <feat.icon className="w-5 h-5 text-gray-300" />
-                </div>
-                <span className="text-[10px] text-gray-400 text-center font-medium max-w-[70px] leading-tight">{feat.label}</span>
-              </div>
-            ))}
-          </div>
-
-          <Star className="absolute right-[-20px] top-[-20px] w-64 h-64 text-white/5 rotate-12 blur-sm pointer-events-none" strokeWidth={1} />
         </div>
 
-        {/* Pricing Cards - Replaced by PlanBook */}
-        <div style={{ padding: '2rem 0' }}>
-          <PlanBook 
-            plans={plansToDisplay} 
-            currentTier={planTier}
-            onSubscribe={handleSubscribe}
-            subscribingId={subscribingId}
-            isClosed={isBookClosed}
-            isManualMode={isManualMode}
-            onOpenManual={() => { setIsBookClosed(false); setIsManualMode(true); }}
-            onCloseManual={() => { setIsBookClosed(false); setIsManualMode(false); }}
-            onReopenBook={() => { setIsBookClosed(false); setIsManualMode(false); }}
-          />
-        </div>
-
-        {/* Current Plan & Manage Section */}
-        <div className="bg-white/10 backdrop-blur-[24px] shadow-[0_0_5px_#ffffff] border border-white/10 rounded-3xl p-6 md:p-8 flex flex-col md:flex-row items-center justify-between gap-6">
-          <div className="flex items-center gap-5 w-full md:w-auto">
-            <div className="w-14 h-14 rounded-full bg-white/10 border border-white/20 flex items-center justify-center shadow-[0_0_15px_rgba(255,255,255,0.1)]">
-              <Star className="w-6 h-6 text-white" />
-            </div>
-            <div>
-              <p className="text-xs text-gray-400 font-medium mb-1">Your Current Plan</p>
-              <div className="flex items-center gap-3">
-                <h3 className="text-2xl font-bold">{tierDisplayName}</h3>
-                <span className="bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                  Active
-                </span>
+        {/* Expired Store Alert Banner */}
+        {isPlanExpired && (
+          <div className="nue-glass-card p-5 sm:p-6 border border-rose-500/40 bg-rose-500/10 dark:bg-rose-950/35 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-rose-500/20 border border-rose-500/35 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                <Lock size={20} />
               </div>
-              <p className="text-xs text-gray-400 mt-2">You're on the {tierDisplayName} plan. {planTier === 'PREMIUM' ? 'You have our best plan!' : 'Upgrade to unlock more features and grow your business faster.'}</p>
+              <div>
+                <h2 className="text-sm sm:text-base font-black text-rose-700 dark:text-rose-300">
+                  Your Storefront Is Blocked (Subscription Expired)
+                </h2>
+                <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5 leading-relaxed">
+                  Buyers cannot open your store or view your products in search until you activate your <strong>₦{monthlyPrice.toLocaleString()}/month</strong> merchant plan.
+                </p>
+              </div>
             </div>
-          </div>
-          <div className="w-full md:w-[280px] bg-white/5 rounded-2xl p-5 border border-white/10">
-            <h4 className="text-sm font-bold mb-2">Manage Subscription</h4>
-            <p className="text-xs text-gray-400 mb-4">View your billing details, change plan or cancel anytime.</p>
-            <button className="w-full py-2.5 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-xs font-bold transition-colors">
-              Manage Plan
+            <button
+              type="button"
+              disabled={isInitiating}
+              onClick={handlePayMonthlyPlan}
+              className="px-5 py-3 rounded-2xl nue-glass-primary font-black text-xs flex items-center justify-center gap-2 shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              {isInitiating ? <Loader2 size={15} className="animate-spin" /> : <CreditCard size={15} />}
+              <span>Pay ₦{monthlyPrice.toLocaleString()} &amp; Unlock Store</span>
             </button>
           </div>
+        )}
+
+        {/* Hero Subscription Card (60% Black / 40% Chrome Gradient System) */}
+        <div className="nue-glass-card p-6 sm:p-10 relative overflow-hidden">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            {/* Left Info */}
+            <div className="lg:col-span-7 space-y-5">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full nue-glass-pill text-[10px] font-black uppercase tracking-widest">
+                <Shield size={12} className="text-lime-600 dark:text-lime-400" />
+                <span>Paystack Secured · Monthly Merchant Plan</span>
+              </div>
+
+              <div>
+                <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight leading-[1.1] text-[var(--text-main)]">
+                  OpenSlug Merchant Pass
+                </h1>
+                <p className="text-sm sm:text-base text-[var(--text-muted)] mt-3 max-w-xl leading-relaxed">
+                  One transparent monthly subscription that keeps your storefront online, enables unlimited products, WhatsApp 1-click orders, and live feed discovery.
+                </p>
+              </div>
+
+              {/* Current Status Summary */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                <div className="neu-card p-3.5 rounded-2xl">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Store Access</p>
+                  <div className="flex items-center gap-1.5 mt-1">
+                    {isPlanActive ? (
+                      <CheckCircle2 size={15} className="text-lime-600 dark:text-lime-400 shrink-0" />
+                    ) : (
+                      <AlertTriangle size={15} className="text-rose-500 shrink-0" />
+                    )}
+                    <span className={`text-xs font-black ${isPlanActive ? 'text-lime-700 dark:text-lime-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                      {isPlanActive ? 'Active & Live' : 'Blocked'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="neu-card p-3.5 rounded-2xl">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Monthly Rate</p>
+                  <p className="text-sm font-black text-[var(--text-main)] mt-1">
+                    ₦{monthlyPrice.toLocaleString()} <span className="text-[11px] font-semibold text-[var(--text-muted)]">/ 30 days</span>
+                  </p>
+                </div>
+
+                <div className="neu-card p-3.5 rounded-2xl">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    {isPlanActive ? 'Valid Until' : 'Status'}
+                  </p>
+                  <div className="flex items-center gap-1.5 mt-1">
+                    <Calendar size={14} className="text-[var(--text-muted)] shrink-0" />
+                    <span className="text-xs font-bold text-[var(--text-main)] truncate">
+                      {expiryDate
+                        ? `${expiryDate.toLocaleDateString()}${isPlanActive && daysRemaining > 0 ? ` (${daysRemaining}d)` : ''}`
+                        : isPlanActive
+                          ? 'Active Subscription'
+                          : 'Renewal Required'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Right Pricing CTA Panel */}
+            <div className="lg:col-span-5">
+              <div className="neu-panel p-6 sm:p-7 rounded-3xl space-y-5 border border-[var(--border-color)]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-black uppercase tracking-wider text-[var(--text-muted)]">
+                    Monthly Store License
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase nue-glass-pill">
+                    {isPlanActive ? 'Active' : 'Required'}
+                  </span>
+                </div>
+
+                <div className="flex items-baseline gap-1.5">
+                  <span className="text-4xl sm:text-5xl font-black tracking-tight text-[var(--text-main)]">
+                    ₦{monthlyPrice.toLocaleString()}
+                  </span>
+                  <span className="text-sm font-bold text-[var(--text-muted)]">/ month</span>
+                </div>
+
+                <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                  Unlocks your storefront for <strong>30 days</strong>. Stores automatically pause and block public access if not renewed upon expiry.
+                </p>
+
+                <ul className="space-y-2.5 pt-1 border-t border-[var(--border-color)]">
+                  {[
+                    'Unlocks / keeps your public /store online',
+                    'Unlimited products & gallery photos',
+                    'WhatsApp checkout + Bank transfer payout setup',
+                    'Live Feed drops, promo flyers & analytics'
+                  ].map((item, idx) => (
+                    <li key={idx} className="flex items-start gap-2.5 text-xs font-semibold text-[var(--text-main)]">
+                      <span className="w-5 h-5 rounded-full bg-lime-500/15 dark:bg-white/15 text-lime-700 dark:text-white flex items-center justify-center shrink-0 mt-0.5">
+                        <Check size={12} strokeWidth={3} />
+                      </span>
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+
+                <button
+                  type="button"
+                  disabled={isInitiating}
+                  onClick={handlePayMonthlyPlan}
+                  className="w-full py-3.5 px-5 rounded-2xl nue-glass-primary font-black text-sm flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50"
+                >
+                  {isInitiating ? (
+                    <>
+                      <Loader2 size={16} className="animate-spin" />
+                      <span>Redirecting to Paystack...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>
+                        {isPlanActive
+                          ? `Extend +30 Days — ₦${monthlyPrice.toLocaleString()}`
+                          : `Pay ₦${monthlyPrice.toLocaleString()} Monthly Plan`}
+                      </span>
+                      <ArrowRight size={16} />
+                    </>
+                  )}
+                </button>
+
+                {isPlanActive && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <Link
+                      to={myStorePath}
+                      className="py-2.5 px-3 rounded-xl nue-glass-btn font-bold text-xs flex items-center justify-center gap-1.5"
+                    >
+                      <Store size={14} />
+                      <span>Open Storefront</span>
+                    </Link>
+                    <Link
+                      to="/seller/subscription/success"
+                      className="py-2.5 px-3 rounded-xl nue-glass-btn font-bold text-xs flex items-center justify-center gap-1.5"
+                    >
+                      <Receipt size={14} />
+                      <span>Download / Share Receipt</span>
+                    </Link>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] pt-1">
+                  <span>Billed in Nigerian Naira (₦)</span>
+                  <button
+                    type="button"
+                    onClick={() => useAuthStore.getState().checkAuth().then(() => toast.success('Subscription status synced'))}
+                    className="inline-flex items-center gap-1 font-bold hover:text-[var(--text-main)] cursor-pointer"
+                  >
+                    <RefreshCw size={11} />
+                    <span>Refresh Status</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
-        {/* Feature Comparison Table */}
-        <div className="bg-white/10 backdrop-blur-[24px] shadow-[0_0_5px_#ffffff] border border-white/10 rounded-3xl p-6 md:p-8 overflow-x-auto">
-          <table className="w-full text-left min-w-[600px]">
-            <thead>
-              <tr className="border-b border-white/10">
-                <th className="pb-4 text-sm font-medium text-gray-400 w-[40%]">Feature Comparison</th>
-                <th className="pb-4 text-sm font-medium text-gray-400 w-[20%] text-center">Basic</th>
-                <th className="pb-4 text-sm font-medium text-gray-400 w-[20%] text-center">Pro</th>
-                <th className="pb-4 text-sm font-medium text-gray-400 w-[20%] text-center">Premium</th>
-              </tr>
-            </thead>
-            <tbody className="text-sm text-gray-300">
-              {[
-                { name: 'Storefront & Products', icon: ShoppingBag, basic: '10 products', pro: 'Unlimited', premium: 'Unlimited' },
-                { name: 'Advanced Analytics', icon: Activity, basic: 'Basic', pro: 'Advanced', premium: 'Full AI + Insights' },
-                { name: 'Flash Sales & Promotions', icon: Zap, basic: false, pro: true, premium: true },
-                { name: 'AI Tools', icon: TrendingUp, basic: false, pro: false, premium: true },
-                { name: 'Priority Support', icon: Shield, basic: 'Basic', pro: 'Premium', premium: 'VIP' },
-                { name: 'Custom Branding', icon: Layout, basic: false, pro: true, premium: true },
-              ].map((row, i) => (
-                <tr key={i} className="border-b border-white/5 last:border-0 hover:bg-white/5 transition-colors">
-                  <td className="py-4 flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center border border-white/10">
-                      <row.icon className="w-4 h-4 text-gray-400" />
-                    </div>
-                    <span className="font-medium">{row.name}</span>
-                  </td>
-                  <td className="py-4 text-center">
-                    {typeof row.basic === 'boolean' ? (row.basic ? <Check className="w-4 h-4 text-emerald-500 mx-auto" /> : <X className="w-4 h-4 text-gray-600 mx-auto" />) : <span className="text-gray-400">{row.basic}</span>}
-                  </td>
-                  <td className="py-4 text-center">
-                    {typeof row.pro === 'boolean' ? (row.pro ? <Check className="w-4 h-4 text-emerald-500 mx-auto" /> : <X className="w-4 h-4 text-gray-600 mx-auto" />) : <span className={row.pro === 'Unlimited' ? 'text-emerald-500' : 'text-gray-300'}>{row.pro}</span>}
-                  </td>
-                  <td className="py-4 text-center">
-                    {typeof row.premium === 'boolean' ? (row.premium ? <Check className="w-4 h-4 text-emerald-500 mx-auto" /> : <X className="w-4 h-4 text-gray-600 mx-auto" />) : <span className="text-gray-300">{row.premium}</span>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        {/* Included Platform Capabilities */}
+        <div className="nue-glass-card p-6 sm:p-8 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-[var(--border-color)] pb-4">
+            <div>
+              <h2 className="text-lg sm:text-xl font-black tracking-tight text-[var(--text-main)]">
+                Everything Included for ₦{monthlyPrice.toLocaleString()}/Month
+              </h2>
+              <p className="text-xs text-[var(--text-muted)] mt-1">
+                No hidden tiers or locked tools — one flat merchant pass unlocks the complete platform.
+              </p>
+            </div>
+            <span className="text-[11px] font-bold text-[var(--text-muted)]">
+              Auto-blocks expired storefronts cleanly
+            </span>
+          </div>
 
-        {/* Footer */}
-        <div className="flex items-center justify-center gap-4 text-xs text-gray-500 pt-4 pb-8">
-          <span className="flex items-center gap-1.5">
-            Powered by <span className="font-bold text-gray-400 tracking-wide">RevenueCat</span>
-          </span>
-          <span>•</span>
-          <span>Secure • Simple • Reliable</span>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {PLAN_FEATURES.map((feat, idx) => {
+              const Icon = feat.icon;
+              return (
+                <div key={idx} className="neu-card p-4 sm:p-5 rounded-2xl flex flex-col gap-2.5">
+                  <div className="w-10 h-10 rounded-xl nue-glass-pill flex items-center justify-center shrink-0">
+                    <Icon size={18} />
+                  </div>
+                  <h3 className="text-sm font-black text-[var(--text-main)]">{feat.title}</h3>
+                  <p className="text-xs text-[var(--text-muted)] leading-relaxed">{feat.desc}</p>
+                </div>
+              );
+            })}
+          </div>
         </div>
 
       </div>

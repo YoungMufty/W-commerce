@@ -410,11 +410,11 @@ export default function QRScanModal({ isFullPage = false }) {
       {/* Header Bar */}
       <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between bg-slate-900/80 backdrop-blur-md">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-blue-600/20 text-blue-400 flex items-center justify-center border border-blue-500/30">
+          <div className="w-8 h-8 rounded-xl bg-lime-500/20 text-lime-400 flex items-center justify-center border border-lime-500/30">
             <Camera size={18} />
           </div>
           <div>
-            <h3 className="text-base font-black tracking-tight text-white">W-Commerce QR Scanner</h3>
+            <h3 className="text-base font-black tracking-tight text-white">OpenSlug QR Scanner</h3>
             <p className="text-[10px] text-slate-400">Scan Product, Store, Order, Receipt or Transaction</p>
           </div>
         </div>
@@ -436,7 +436,7 @@ export default function QRScanModal({ isFullPage = false }) {
           type="button"
           onClick={() => handleTabChange('camera')}
           className={`flex-1 py-2 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-            activeTab === 'camera' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
+            activeTab === 'camera' ? 'bg-lime-500 text-slate-950 shadow-md' : 'text-slate-400 hover:text-white'
           }`}
         >
           <Camera size={14} />
@@ -447,7 +447,7 @@ export default function QRScanModal({ isFullPage = false }) {
           type="button"
           onClick={() => handleTabChange('upload')}
           className={`flex-1 py-2 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-            activeTab === 'upload' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
+            activeTab === 'upload' ? 'bg-lime-500 text-slate-950 shadow-md' : 'text-slate-400 hover:text-white'
           }`}
         >
           <ImageIcon size={14} />
@@ -458,7 +458,7 @@ export default function QRScanModal({ isFullPage = false }) {
           type="button"
           onClick={() => handleTabChange('manual')}
           className={`flex-1 py-2 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-            activeTab === 'manual' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
+            activeTab === 'manual' ? 'bg-lime-500 text-slate-950 shadow-md' : 'text-slate-400 hover:text-white'
           }`}
         >
           <span>Enter Code / Link</span>
@@ -488,11 +488,11 @@ export default function QRScanModal({ isFullPage = false }) {
 
               <div className="flex flex-col items-center my-auto max-w-sm">
                 {/* Result Type Badge */}
-                <div className="w-16 h-16 rounded-3xl bg-blue-500/20 text-blue-400 border border-blue-500/40 flex items-center justify-center mb-4 shadow-[0_0_30px_rgba(59,130,246,0.3)]">
+                <div className="w-16 h-16 rounded-3xl bg-lime-500/20 text-lime-400 border border-lime-500/40 flex items-center justify-center mb-4 shadow-[0_0_30px_rgba(59,130,246,0.3)]">
                   <ResultIcon size={32} />
                 </div>
 
-                <span className="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-blue-500/15 text-blue-400 border border-blue-500/30 mb-2">
+                <span className="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-lime-500/15 text-lime-400 border border-lime-500/30 mb-2">
                   {scannedResult.badgeText}
                 </span>
 
@@ -506,7 +506,7 @@ export default function QRScanModal({ isFullPage = false }) {
 
                 {/* Amount details if present */}
                 {scannedResult.amount && (
-                  <div className="mt-3 text-lg font-black text-emerald-400">
+                  <div className="mt-3 text-lg font-black text-lime-400">
                     {scannedResult.currency === 'USD' ? '$' : '₦'}
                     {Number(scannedResult.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}
                   </div>
@@ -525,7 +525,7 @@ export default function QRScanModal({ isFullPage = false }) {
                     className="shrink-0 p-1 rounded hover:bg-white/10 text-slate-300"
                     title="Copy Link"
                   >
-                    {copiedRaw ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+                    {copiedRaw ? <Check size={14} className="text-lime-400" /> : <Copy size={14} />}
                   </button>
                 </div>
               </div>
@@ -534,7 +534,7 @@ export default function QRScanModal({ isFullPage = false }) {
               <div className="w-full flex flex-col gap-2 mt-4">
                 <button
                   onClick={handleAction}
-                  className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white font-extrabold text-sm shadow-xl shadow-blue-500/25 active:scale-98 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-lime-400 via-lime-500 to-purple-600 hover:from-lime-400 hover:to-purple-500 text-white font-extrabold text-sm shadow-xl shadow-lime-500/25 active:scale-98 transition-all flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <span>{scannedResult.primaryActionLabel}</span>
                   <ArrowRight size={16} />
@@ -561,13 +561,13 @@ export default function QRScanModal({ isFullPage = false }) {
             <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
               <div className="w-64 h-64 relative rounded-3xl border-2 border-white/20 shadow-[0_0_0_9999px_rgba(0,0,0,0.55)]">
                 {/* Glowing Corner Brackets */}
-                <div className="absolute -top-1 -left-1 w-8 h-8 border-t-4 border-l-4 border-blue-500 rounded-tl-2xl shadow-[0_0_15px_#3b82f6]" />
-                <div className="absolute -top-1 -right-1 w-8 h-8 border-t-4 border-r-4 border-blue-500 rounded-tr-2xl shadow-[0_0_15px_#3b82f6]" />
-                <div className="absolute -bottom-1 -left-1 w-8 h-8 border-b-4 border-l-4 border-blue-500 rounded-bl-2xl shadow-[0_0_15px_#3b82f6]" />
-                <div className="absolute -bottom-1 -right-1 w-8 h-8 border-b-4 border-r-4 border-blue-500 rounded-br-2xl shadow-[0_0_15px_#3b82f6]" />
+                <div className="absolute -top-1 -left-1 w-8 h-8 border-t-4 border-l-4 border-lime-500 rounded-tl-2xl shadow-[0_0_15px_#3b82f6]" />
+                <div className="absolute -top-1 -right-1 w-8 h-8 border-t-4 border-r-4 border-lime-500 rounded-tr-2xl shadow-[0_0_15px_#3b82f6]" />
+                <div className="absolute -bottom-1 -left-1 w-8 h-8 border-b-4 border-l-4 border-lime-500 rounded-bl-2xl shadow-[0_0_15px_#3b82f6]" />
+                <div className="absolute -bottom-1 -right-1 w-8 h-8 border-b-4 border-r-4 border-lime-500 rounded-br-2xl shadow-[0_0_15px_#3b82f6]" />
 
                 {/* Animated Laser Scan Bar */}
-                <div className="absolute inset-x-2 h-1 bg-gradient-to-r from-transparent via-blue-400 to-transparent shadow-[0_0_20px_#60a5fa] animate-[bounce_2s_infinite]" />
+                <div className="absolute inset-x-2 h-1 bg-gradient-to-r from-transparent via-lime-500 to-transparent shadow-[0_0_20px_#60a5fa] animate-[bounce_2s_infinite]" />
               </div>
             </div>
           )}
@@ -615,7 +615,7 @@ export default function QRScanModal({ isFullPage = false }) {
                 <button
                   type="button"
                   onClick={startCamera}
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-bold text-white transition-all cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-lime-500 hover:bg-lime-500 text-xs font-bold text-slate-950 transition-all cursor-pointer"
                 >
                   Try Again
                 </button>
@@ -651,8 +651,8 @@ export default function QRScanModal({ isFullPage = false }) {
               onClick={() => fileInputRef.current?.click()}
               className={`w-full max-w-sm border-2 border-dashed rounded-3xl p-6 sm:p-8 flex flex-col items-center justify-center cursor-pointer transition-all duration-200 group relative overflow-hidden ${
                 isDragging
-                  ? 'border-blue-400 bg-blue-500/15 scale-[1.02]'
-                  : 'border-white/20 hover:border-blue-500 bg-white/[0.02] hover:bg-blue-500/5'
+                  ? 'border-lime-400 bg-lime-500/15 scale-[1.02]'
+                  : 'border-white/20 hover:border-lime-500 bg-white/[0.02] hover:bg-lime-500/5'
               }`}
             >
               {/* Image Preview or Upload Icon */}
@@ -665,15 +665,15 @@ export default function QRScanModal({ isFullPage = false }) {
                   />
                   {isProcessingFile && (
                     <div className="absolute inset-0 bg-black/70 backdrop-blur-sm flex flex-col items-center justify-center text-white p-2">
-                      <Loader2 size={24} className="animate-spin text-blue-400 mb-1" />
+                      <Loader2 size={24} className="animate-spin text-lime-400 mb-1" />
                       <span className="text-[10px] font-bold">Decoding QR...</span>
                     </div>
                   )}
                 </div>
               ) : (
-                <div className="w-16 h-16 rounded-2xl bg-white/5 group-hover:bg-blue-500/20 text-slate-400 group-hover:text-blue-400 flex items-center justify-center mb-4 transition-all">
+                <div className="w-16 h-16 rounded-2xl bg-white/5 group-hover:bg-lime-500/20 text-slate-400 group-hover:text-lime-400 flex items-center justify-center mb-4 transition-all">
                   {isProcessingFile ? (
-                    <Loader2 size={32} className="animate-spin text-blue-400" />
+                    <Loader2 size={32} className="animate-spin text-lime-400" />
                   ) : (
                     <UploadCloud size={32} />
                   )}
@@ -694,7 +694,7 @@ export default function QRScanModal({ isFullPage = false }) {
 
               <button
                 type="button"
-                className="mt-4 px-4 py-2 rounded-xl bg-blue-600/20 hover:bg-blue-600 text-blue-400 hover:text-white border border-blue-500/30 text-xs font-bold transition-all"
+                className="mt-4 px-4 py-2 rounded-xl bg-lime-500/20 hover:bg-lime-500 text-lime-400 hover:text-slate-950 border border-lime-500/30 text-xs font-bold transition-all"
               >
                 Choose Photo from Device
               </button>
@@ -728,13 +728,13 @@ export default function QRScanModal({ isFullPage = false }) {
               value={manualInput}
               onChange={(e) => setManualInput(e.target.value)}
               placeholder="e.g. ORD-12345 or /store/gymshark"
-              className="w-full px-4 py-3 rounded-2xl bg-white/5 border border-white/15 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-blue-500 transition-colors mb-4"
+              className="w-full px-4 py-3 rounded-2xl bg-white/5 border border-white/15 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-lime-500 transition-colors mb-4"
             />
 
             <button
               type="submit"
               disabled={!manualInput.trim()}
-              className="w-full py-3 rounded-2xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white font-bold text-sm transition-all cursor-pointer flex items-center justify-center gap-2"
+              className="w-full py-3 rounded-2xl bg-lime-500 hover:bg-lime-500 disabled:opacity-40 text-slate-950 font-bold text-sm transition-all cursor-pointer flex items-center justify-center gap-2"
             >
               <span>Resolve Code</span>
               <ArrowRight size={16} />
@@ -746,7 +746,7 @@ export default function QRScanModal({ isFullPage = false }) {
       {/* Footer Instructions */}
       <div className="px-5 py-3 border-t border-white/10 bg-slate-900/40 flex items-center justify-between text-[11px] text-slate-400">
         <span>Supports Products, Stores, Orders, Receipts & Proofs</span>
-        <span className="font-bold text-emerald-400">Instant Escrow Verified</span>
+        <span className="font-bold text-lime-400">Instant Escrow Verified</span>
       </div>
     </div>
   );

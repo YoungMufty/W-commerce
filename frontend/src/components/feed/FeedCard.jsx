@@ -1,6 +1,7 @@
 import { PLACEHOLDER_IMAGE } from '@/constants/placeholders';
 import { isVideoUrl, getImageUrl } from '../../utils/imageHelpers';
 import React, { useState, useCallback, useRef } from 'react';
+import toast from 'react-hot-toast';
 import { motion, AnimatePresence, useAnimation } from 'framer-motion';
 import { Heart, ShoppingCart, Share2, ShieldCheck, MessageCircle, MoreHorizontal } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -120,6 +121,28 @@ const FeedCard = ({ post, onAddToCart, onClick }) => {
     }
   };
 
+  const handleShare = async (e) => {
+    e.stopPropagation();
+    const shareUrl = post.originalProduct?.id 
+      ? `${window.location.origin}/product/${post.originalProduct.id}` 
+      : window.location.href;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: post.seller || 'Check this out', url: shareUrl });
+        return;
+      } catch (err) {}
+    }
+    if (navigator.clipboard) {
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        toast.success('Link copied to clipboard!');
+      } catch (err) {
+        toast('Link: ' + shareUrl);
+      }
+    }
+  };
+
+
   return (
     <motion.div 
       initial={{ opacity: 0, y: 50, scale: 0.95 }}
@@ -169,7 +192,7 @@ const FeedCard = ({ post, onAddToCart, onClick }) => {
             <span className="text-white text-[10px] font-bold drop-shadow-md">{likeCount >= 1000 ? `${(likeCount / 1000).toFixed(1)}K` : likeCount}</span>
           </button>
           <ActionBtn icon={ShoppingCart} onClick={handleCart} />
-          <ActionBtn icon={MoreHorizontal} onClick={(e) => { e.stopPropagation(); }} />
+          <ActionBtn icon={Share2} onClick={handleShare} />
         </div>
       </div>
 

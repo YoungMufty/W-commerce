@@ -8,6 +8,118 @@
 
 const STARTER_SELLERS = [
   {
+    id: 'starter-seller-kalid',
+    name: "TIRIMISIYU KALID's Shop",
+    avatar: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=1000&q=80',
+    isVerified: true,
+    joinedAt: new Date(Date.now() - 86400000 * 120).toISOString(),
+    followers: 1650,
+    stats: {
+      rating: 4.9,
+      reviewCount: 88,
+      orderCount: 2430,
+      productsCount: 3,
+      responseRate: 99,
+      onTimeRate: 98
+    },
+    store: {
+      id: 'e0aaf673-baba-4d17-a1af-23875bef6ff0',
+      sellerId: 'starter-seller-kalid',
+      name: "TIRIMISIYU KALID's Shop",
+      storeName: "TIRIMISIYU KALID's Shop",
+      slug: 'tirimisiyu-kalid-s-shop',
+      portfolioSlug: 'tirimisiyu-kalid-s-shop',
+      description: 'Authentic gourmet recipes, fresh ingredients & signature handcrafted meals.',
+      bio: "Welcome to TIRIMISIYU KALID's Shop. Handcrafted culinary specialties, gourmet burgers and artisanal dishes prepared fresh daily.",
+      logo: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=1000&q=80',
+      logoUrl: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=1000&q=80',
+      banner: '/banners/graphic/food-9.jpg',
+      bannerUrl: '/banners/graphic/food-9.jpg',
+      country: 'Nigeria',
+      category: 'Food',
+      isVerified: true,
+      productsCount: 3,
+      sellerTier: 'PRO',
+      subscriptionTier: 'PRO',
+      approvalStatus: 'APPROVED',
+      averageRating: 4.9,
+      totalReviews: 88,
+      topProducts: [
+        {
+          id: 'starter-food-burger-01',
+          title: 'Signature Gourmet Burger Box',
+          price: 6500,
+          imageUrl: '/banners/graphic/food-9.jpg',
+          description: 'Custom brioche bun, double grilled patties, smoked gouda, secret savory glaze.'
+        },
+        {
+          id: 'starter-food-chicken-02',
+          title: 'Artisanal Crispy Chicken Basket',
+          price: 5500,
+          imageUrl: 'https://images.unsplash.com/photo-1626082927389-6cd097cdc6ec?auto=format&fit=crop&w=1000&q=80',
+          description: 'Spiced tender poultry in golden buttermilk batter with house aioli.'
+        },
+        {
+          id: 'starter-food-fries-03',
+          title: 'Loaded Supreme Fries Feast',
+          price: 4200,
+          imageUrl: 'https://images.unsplash.com/photo-1586190848861-99aa4a171e90?auto=format&fit=crop&w=1000&q=80',
+          description: 'Crispy skin-on fries smothered in aged cheddar and savory herb seasonings.'
+        }
+      ],
+      createdAt: new Date(Date.now() - 86400000 * 120).toISOString()
+    }
+  },
+  {
+    id: 'starter-seller-luxe',
+    name: 'Luxe Timepieces Studio',
+    avatar: 'https://images.unsplash.com/photo-1522335789203-aabd1fc54bc9?auto=format&fit=crop&w=1000&q=80',
+    isVerified: true,
+    joinedAt: new Date(Date.now() - 86400000 * 200).toISOString(),
+    followers: 2150,
+    stats: {
+      rating: 5.0,
+      reviewCount: 64,
+      orderCount: 980,
+      productsCount: 3,
+      responseRate: 99,
+      onTimeRate: 100
+    },
+    store: {
+      id: 'starter-store-luxe-01',
+      sellerId: 'starter-seller-luxe',
+      name: 'Luxe Timepieces',
+      storeName: 'Luxe Timepieces',
+      slug: 'luxe-timepieces',
+      portfolioSlug: 'luxe-timepieces',
+      description: 'Master horology, Swiss chronographs & bespoke heirloom timepieces.',
+      bio: 'Luxe Timepieces crafts surgical-grade chronographs, sapphire crystal automatics and bespoke heirloom watches.',
+      logo: 'https://images.unsplash.com/photo-1522335789203-aabd1fc54bc9?auto=format&fit=crop&w=1000&q=80',
+      logoUrl: 'https://images.unsplash.com/photo-1522335789203-aabd1fc54bc9?auto=format&fit=crop&w=1000&q=80',
+      banner: '/banners/graphic/jewel-1.jpg',
+      bannerUrl: '/banners/graphic/jewel-1.jpg',
+      country: 'Nigeria',
+      category: 'Jewelry',
+      isVerified: true,
+      productsCount: 3,
+      sellerTier: 'ULTRA',
+      subscriptionTier: 'ULTRA',
+      approvalStatus: 'APPROVED',
+      averageRating: 5.0,
+      totalReviews: 64,
+      topProducts: [
+        {
+          id: 'starter-luxe-watch-01',
+          title: 'Chronograph Automatique Noir',
+          price: 780000,
+          imageUrl: '/banners/graphic/jewel-1.jpg',
+          description: 'Precision automatic movement, exhibition caseback, sapphire crystal.'
+        }
+      ],
+      createdAt: new Date(Date.now() - 86400000 * 200).toISOString()
+    }
+  },
+  {
     id: 'starter-seller-aura',
     name: 'Aura Audio Labs',
     avatar: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=1000&q=80',
@@ -363,6 +475,9 @@ const STARTER_SELLERS = [
  * Common slug aliases to resolve shorthand paths
  */
 const ALIAS_MAP = {
+  'tirimisiyu-kalid-shop': 'tirimisiyu-kalid-s-shop',
+  'kalid-shop': 'tirimisiyu-kalid-s-shop',
+  'luxe': 'luxe-timepieces',
   'solis': 'solis-streetwear',
   'solis-street': 'solis-streetwear',
   'solis-streetwear-collective': 'solis-streetwear',

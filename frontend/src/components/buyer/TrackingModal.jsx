@@ -5,7 +5,7 @@ import { apiClient as axios } from '@/utils/apiClient';
 import GXModal from '../shared/ui/GXModal';
 import GXIcon from '../shared/assets/GXIcon';
 import GXSkeleton from '../shared/ui/GXSkeleton';
-import { MapView } from '../../maps/MapView';
+import { GoogleMapProvider } from '../../maps/GoogleMapProvider';
 
 const TrackingModal = ({ isOpen, onClose, orderId }) => {
   const navigate = useNavigate();
@@ -111,16 +111,13 @@ const TrackingModal = ({ isOpen, onClose, orderId }) => {
       <div className="p-2 flex flex-col md:flex-row gap-6">
         <div className="w-full md:w-1/2 h-64 md:h-[500px] rounded-2xl overflow-hidden bg-[#e5e3df]">
            {trackingData && !loading ? (
-             <MapView 
-               activeRoute={{
-                  pickupLat: 6.4281, // VI
-                  pickupLng: 3.4219,
-                  pickupAddress: "GlobalX Distribution Center",
-                  dropoffLat: 6.5244, // Ikeja
-                  dropoffLng: 3.3792,
-                  dropoffAddress: trackingData?.deliveryAddress || "Buyer Address"
-               }} 
-               className="w-full h-full" 
+             <GoogleMapProvider 
+               routeFrom={{ lat: 6.4281, lng: 3.4219 }}
+               routeTo={{ lat: 6.5244, lng: 3.3792 }}
+               markers={[
+                 { id: 'pickup', lat: 6.4281, lng: 3.4219, type: 'PICKUP', popup: '<strong>📦 Pickup</strong><br/>GlobalX Distribution Center' },
+                 { id: 'dropoff', lat: 6.5244, lng: 3.3792, type: 'DROPOFF', popup: `<strong>🏁 Dropoff</strong><br/>${trackingData?.deliveryAddress || 'Buyer Address'}` }
+               ]}
              />
            ) : (
              <GXSkeleton variant="card" className="w-full h-full" />

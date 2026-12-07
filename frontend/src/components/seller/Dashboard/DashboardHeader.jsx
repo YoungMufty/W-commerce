@@ -3,7 +3,7 @@ import { Menu } from 'lucide-react';
 
 const DashboardHeader = ({ setIsSidebarOpen }) => {
   return (
-    <div className="flex items-center justify-between mb-6 neu-panel p-5 mt-4 relative z-50 transition-all duration-300 rounded-2xl">
+    <div className="flex items-center justify-between mb-6 neu-panel p-5 mt-4 relative z-10 transition-all duration-300 rounded-2xl">
       <div className="flex items-center gap-4">
         <h2 className="font-bold text-xl text-[var(--text-main)] tracking-tight">Dashboard</h2>
       </div>

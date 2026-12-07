@@ -5,7 +5,7 @@ const AnimationContext = createContext();
 
 export const useAnimationLevel = () => useContext(AnimationContext);
 
-export const AnimationProvider = ({ children }) => {
+export const AnimationProvider = ({ children = null }) => {
   const [level, setLevel] = useState('Rich'); // Default
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
 

@@ -1,12 +1,12 @@
 import React from 'react';
 import { Outlet } from 'react-router-dom';
-import AppShell from './AppShell';
+import SellerPortalShell from './SellerPortalShell';
 
-export const SellerShell = ({ className = '' }) => {
+export const SellerShell = ({ children, className = '' }) => {
   return (
-    <AppShell className={`sellershell ${className}`}>
-      <Outlet />
-    </AppShell>
+    <SellerPortalShell className={`sellershell ${className}`}>
+      {children || <Outlet />}
+    </SellerPortalShell>
   );
 };
 export default SellerShell;

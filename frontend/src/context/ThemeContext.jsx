@@ -4,7 +4,7 @@ const ThemeContext = createContext();
 
 export const useTheme = () => useContext(ThemeContext);
 
-export const ThemeProvider = ({ children }) => {
+export const ThemeProvider = ({ children = null }) => {
   // Check local storage or system preference
   const getInitialTheme = () => {
     const savedTheme = localStorage.getItem('wcommerce-theme');

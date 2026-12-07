@@ -2,25 +2,22 @@ import React, { useRef } from 'react';
 import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion';
 
 /**
- * OpenSlugLogo - Next-Gen 3D Blender-rendered logo with high-end Framer Motion physics.
- * Features:
- * - Interactive 3D cursor tilt with spring dynamics
- * - Ambient levitation & breathing cycle
- * - Diagonal metallic light-sweep / shimmer beam
- * - Cybernetic ambient neon aura
- * - Micro-interaction tactile click / hover states
+ * OpenSlugLogo - Chrome 3D O-Arrow + Slug Brand Lockup.
+ * Uses the clean `/openslug-logo.png` asset with crisp platinum framing in dark mode
+ * and smooth 3D hover tilt / splash screen levitation.
  */
 const OpenSlugLogo = ({
   size = 'md',
-  showText = true,
+  isLoading = false,
+  showText = false,
   showBadge = true,
   showTagline = true,
+  loadingText = 'Loading OpenSlug Store...',
   className = '',
-  onClick
+  onClick = undefined,
 }) => {
   const containerRef = useRef(null);
 
-  // Motion values for interactive 3D card tilt
   const mouseX = useMotionValue(0);
   const mouseY = useMotionValue(0);
 
@@ -28,8 +25,8 @@ const OpenSlugLogo = ({
   const smoothX = useSpring(mouseX, springConfig);
   const smoothY = useSpring(mouseY, springConfig);
 
-  const rotateX = useTransform(smoothY, [-0.5, 0.5], [14, -14]);
-  const rotateY = useTransform(smoothX, [-0.5, 0.5], [-14, 14]);
+  const rotateX = useTransform(smoothY, [-0.5, 0.5], [10, -10]);
+  const rotateY = useTransform(smoothX, [-0.5, 0.5], [-10, 10]);
 
   const handleMouseMove = (e) => {
     if (!containerRef.current) return;
@@ -45,35 +42,117 @@ const OpenSlugLogo = ({
     mouseY.set(0);
   };
 
-  // Dimension mapping
   const sizeMap = {
     sm: {
-      box: 'w-8 h-8 rounded-xl',
-      text: 'text-base',
+      img: 'h-6 sm:h-7 w-auto',
+      wrap: 'px-2 py-1 rounded-xl',
+      text: 'text-sm',
       badge: 'text-[9px] px-1.5 py-0.5',
-      glow: 'w-8 h-8',
     },
     md: {
-      box: 'w-10 h-10 rounded-2xl',
-      text: 'text-lg',
+      img: 'h-7 sm:h-8 w-auto',
+      wrap: 'px-2 py-1 rounded-xl',
+      text: 'text-base',
       badge: 'text-[10px] px-2 py-0.5',
-      glow: 'w-10 h-10',
     },
     lg: {
-      box: 'w-12 h-12 rounded-2xl',
-      text: 'text-xl',
+      img: 'h-9 sm:h-10 w-auto',
+      wrap: 'px-2.5 py-1.5 rounded-2xl',
+      text: 'text-lg',
       badge: 'text-[11px] px-2.5 py-0.5',
-      glow: 'w-12 h-12',
     },
     xl: {
-      box: 'w-16 h-16 rounded-3xl',
-      text: 'text-2xl',
+      img: 'h-12 sm:h-14 w-auto',
+      wrap: 'px-3.5 py-2 rounded-2xl',
+      text: 'text-xl',
       badge: 'text-xs px-3 py-1',
-      glow: 'w-16 h-16',
-    }
+    },
+    '4x': {
+      img: 'h-20 sm:h-24 w-auto',
+      wrap: 'px-6 py-5 rounded-3xl',
+      text: 'text-3xl',
+      badge: 'text-xs px-3 py-1',
+    },
   };
 
-  const currentSize = sizeMap[size] || sizeMap.md;
+  const activeSizeKey = isLoading ? '4x' : (sizeMap[size] ? size : 'md');
+  const currentSize = sizeMap[activeSizeKey];
+
+  // Render 4X Loading Screen Variant
+  if (isLoading) {
+    return (
+      <div className={`flex flex-col items-center justify-center text-center select-none ${className}`}>
+        <div className="relative flex items-center justify-center mb-6" style={{ perspective: 1000 }}>
+          <motion.div
+            animate={{
+              opacity: [0.22, 0.45, 0.22],
+              scale: [0.97, 1.03, 0.97],
+            }}
+            transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
+            className="absolute -inset-2 rounded-3xl bg-gradient-to-tr from-lime-400/20 via-slate-300/20 to-emerald-400/20 blur-lg pointer-events-none"
+          />
+
+          <motion.div
+            initial={{ scale: 0.9, opacity: 0, y: 12 }}
+            animate={{
+              scale: 1,
+              opacity: 1,
+              y: [0, -8, 0],
+            }}
+            transition={{
+              scale: { duration: 0.45, ease: 'easeOut' },
+              opacity: { duration: 0.45 },
+              y: { duration: 3.4, repeat: Infinity, ease: 'easeInOut' },
+            }}
+            className={`relative overflow-hidden ${currentSize.wrap} bg-gradient-to-b from-white via-slate-50 to-slate-100 border border-slate-200/90 shadow-[0_18px_40px_rgba(0,0,0,0.22)] flex items-center justify-center`}
+          >
+            <img
+              src="/openslug-logo.png"
+              alt="OpenSlug"
+              className={`${currentSize.img} object-contain select-none`}
+            />
+
+            <motion.div
+              aria-hidden="true"
+              className="absolute inset-0 w-[60%] h-[250%] bg-gradient-to-r from-transparent via-white/55 to-transparent pointer-events-none -top-1/2"
+              style={{ transform: 'rotate(28deg)' }}
+              animate={{ x: ['-200%', '300%'] }}
+              transition={{ duration: 2.8, repeat: Infinity, repeatDelay: 1.2, ease: [0.4, 0, 0.2, 1] }}
+            />
+          </motion.div>
+        </div>
+
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.15, duration: 0.35 }}
+          className="flex flex-col items-center"
+        >
+          <div className="flex items-center gap-2 mb-2">
+            <span className="font-black tracking-tight text-[var(--text-main)] text-xl">
+              Open<span className="text-lime-600 dark:text-lime-400">Slug</span>
+            </span>
+            <span className="font-black tracking-wider uppercase text-[10px] px-2 py-0.5 rounded-full bg-lime-500/15 text-lime-700 dark:text-lime-300 border border-lime-500/35 flex items-center gap-1 shadow-sm">
+              <span className="w-1.5 h-1.5 rounded-full bg-lime-500 dark:bg-lime-400 animate-pulse" />
+              MARKET
+            </span>
+          </div>
+
+          <p className="font-semibold text-xs text-[var(--text-muted)] tracking-wide">
+            {loadingText}
+          </p>
+
+          <div className="w-48 h-1.5 bg-black/10 dark:bg-white/10 rounded-full mt-4 overflow-hidden relative">
+            <motion.div
+              className="absolute top-0 bottom-0 left-0 bg-gradient-to-r from-lime-400 via-lime-500 to-lime-400 rounded-full w-full"
+              animate={{ x: ['-100%', '100%'] }}
+              transition={{ duration: 1.5, repeat: Infinity, ease: 'easeInOut' }}
+            />
+          </div>
+        </motion.div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -81,105 +160,36 @@ const OpenSlugLogo = ({
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
       onClick={onClick}
-      className={`inline-flex items-center gap-2.5 group select-none cursor-pointer ${className}`}
+      className={`inline-flex items-center gap-2 sm:gap-2.5 group select-none cursor-pointer ${className}`}
       style={{ perspective: 800 }}
     >
-      {/* 3D Animated Emblem Container */}
       <motion.div
         className="relative shrink-0"
-        style={{
-          rotateX,
-          rotateY,
-          transformStyle: 'preserve-3d',
-        }}
-        whileHover={{ scale: 1.06 }}
-        whileTap={{ scale: 0.94, rotateZ: -2 }}
-        transition={{ type: 'spring', stiffness: 400, damping: 22 }}
+        style={{ rotateX, rotateY, transformStyle: 'preserve-3d' }}
+        whileHover={{ scale: 1.04 }}
+        whileTap={{ scale: 0.96 }}
+        transition={{ type: 'spring', stiffness: 400, damping: 24 }}
       >
-        {/* Pulsing Emerald / Neon Cyan Ambient Halo */}
-        <motion.div
-          animate={{
-            opacity: [0.35, 0.7, 0.35],
-            scale: [0.92, 1.1, 0.92],
-          }}
-          transition={{
-            duration: 3.6,
-            repeat: Infinity,
-            ease: 'easeInOut',
-          }}
-          className={`absolute -inset-1 rounded-2xl bg-gradient-to-tr from-emerald-500 via-teal-400 to-cyan-400 opacity-50 blur-md pointer-events-none ${currentSize.glow}`}
-        />
-
-        {/* 3D Sculptural Emblem Squircle */}
-        <motion.div
-          animate={{
-            y: [0, -2.5, 0],
-          }}
-          transition={{
-            duration: 4.2,
-            repeat: Infinity,
-            ease: 'easeInOut',
-          }}
-          className={`relative overflow-hidden ${currentSize.box} bg-gradient-to-br from-slate-900 via-neutral-950 to-black p-0.5 border border-emerald-500/40 shadow-[0_4px_16px_rgba(0,0,0,0.5),0_0_12px_rgba(16,185,129,0.25)] flex items-center justify-center`}
-        >
-          {/* 3D Blender Cycles Render Image */}
+        <div className="inline-flex items-center justify-center rounded-xl dark:bg-white/95 dark:px-2 dark:py-0.5 dark:shadow-sm transition-colors">
           <img
-            src="/openslug-emblem.jpg"
-            alt="OpenSlug 3D Logo"
-            className="w-full h-full object-cover rounded-[inherit] transition-transform duration-300 group-hover:scale-105"
-            onError={(e) => {
-              // Fallback to transparent PNG or SVG if needed
-              e.currentTarget.src = '/openslug-emblem-transparent.png';
-            }}
+            src="/openslug-logo.png"
+            alt="OpenSlug"
+            className={`${currentSize.img} object-contain select-none`}
           />
-
-          {/* Diagonal Metallic Shimmer Sweep */}
-          <motion.div
-            aria-hidden="true"
-            className="absolute inset-0 w-[50%] h-[200%] bg-gradient-to-r from-transparent via-white/35 to-transparent pointer-events-none -top-1/2"
-            style={{ transform: 'rotate(28deg)' }}
-            animate={{
-              x: ['-180%', '240%'],
-            }}
-            transition={{
-              duration: 3.4,
-              repeat: Infinity,
-              repeatDelay: 1.8,
-              ease: [0.4, 0, 0.2, 1],
-            }}
-          />
-
-          {/* Crisp Specular Inner Rim */}
-          <div className="absolute inset-0 rounded-[inherit] border border-white/20 pointer-events-none" />
-        </motion.div>
+        </div>
       </motion.div>
 
-      {/* Typography & Badge Lockup */}
-      {showText && (
-        <div className="flex flex-col">
-          <div className="flex items-center gap-1.5">
-            <motion.span
-              className={`font-black tracking-tight text-[var(--text-main)] leading-tight ${currentSize.text}`}
-              whileHover={{ x: 1 }}
-              transition={{ type: 'spring', stiffness: 300 }}
-            >
-              Open<span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 via-teal-400 to-emerald-500">Slug</span>
-            </motion.span>
-
-            {showBadge && (
-              <motion.span
-                whileHover={{ scale: 1.08 }}
-                className={`font-black tracking-wider uppercase rounded-full bg-emerald-500/15 text-emerald-500 dark:text-emerald-400 border border-emerald-500/30 flex items-center gap-1 shadow-[0_0_8px_rgba(16,185,129,0.2)] ${currentSize.badge}`}
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                <span>PRO</span>
-              </motion.span>
-            )}
-          </div>
-
-          {showTagline && (
-            <span className="text-[10px] font-bold tracking-normal text-[var(--text-muted)] leading-tight hidden md:block">
-              Open Commerce <span className="text-emerald-500/80">•</span> Instant Direct Orders
+      {(showBadge || (showText && showTagline)) && (
+        <div className="flex flex-col min-w-0">
+          {showBadge && (
+            <span className={`inline-flex font-black tracking-wider uppercase rounded-full bg-lime-500/15 text-lime-700 dark:text-lime-300 border border-lime-500/35 items-center gap-1 shrink-0 ${currentSize.badge}`}>
+              <span className="w-1.5 h-1.5 rounded-full bg-lime-500 dark:bg-lime-400 animate-pulse" />
+              <span>PRO</span>
+            </span>
+          )}
+          {showText && showTagline && (
+            <span className="text-[10px] font-bold tracking-normal text-[var(--text-muted)] leading-tight hidden md:block whitespace-nowrap">
+              Open Commerce <span className="text-lime-600 dark:text-lime-400">•</span> Instant Direct Orders
             </span>
           )}
         </div>

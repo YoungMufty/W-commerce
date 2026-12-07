@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { apiClient as axios } from '@/utils/apiClient';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Sparkles, Plus, Archive, Edit2, Trash2, Tag, RefreshCw, BarChart2, Package, Zap } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { AIWritingState } from '../../states/AIStates';
 import AiInsightsModal from '../../shared/AiInsightsModal';
 import { gxDelete } from '../../shared/ui/GXDialog';
@@ -32,6 +34,40 @@ const InventoryView = ({ products, setIsAddProductModalOpen, setIsCreateDealModa
   const [restoreModalOpen, setRestoreModalOpen] = useState(false);
   const [restoreProductItem, setRestoreProductItem] = useState(null);
   const [restoreStock, setRestoreStock] = useState('10');
+  const [isDeletingProduct, setIsDeletingProduct] = useState(false);
+
+  const handlePermanentDelete = async (product) => {
+    if (!product) return;
+
+    const targetId = product.id || product._id;
+    if (!targetId) {
+      toast.error('Unable to find product ID');
+      return;
+    }
+    const productName = product.title ? `"${product.title}"` : 'This product';
+
+    const ok = await gxDelete(`${productName} will be deleted from your store inventory. This action cannot be undone.`, {
+      title: 'Delete Product?',
+      confirmLabel: 'Yes, Delete'
+    });
+
+    if (ok) {
+      setIsDeletingProduct(true);
+      try {
+        const success = await deleteProduct(targetId, true);
+        if (success) {
+          toast.success(`${productName} deleted successfully`);
+        } else {
+          const errMsg = useSellerStore.getState().error || 'Failed to delete product';
+          toast.error(errMsg);
+        }
+      } catch (err) {
+        toast.error('Failed to delete product');
+      } finally {
+        setIsDeletingProduct(false);
+      }
+    }
+  };
 
   const generateLocalInventoryAnalysis = (items) => {
     if (!items || items.length === 0) {
@@ -315,19 +351,16 @@ const InventoryView = ({ products, setIsAddProductModalOpen, setIsCreateDealModa
                       <Edit2 className="w-4 h-4" />
                     </button>
                     <button 
-                      onClick={async (e) => {
+                      type="button"
+                      disabled={isDeletingProduct}
+                      onClick={(e) => {
                         e.stopPropagation();
-                        const ok = await gxDelete('This product will be permanently deleted from your inventory.', { title: 'Delete Product?', confirmLabel: 'Yes, Delete' });
-                        if (ok) {
-                          const success = await deleteProduct(item.id);
-                          if (success) showNotification('Product deleted successfully', 'success');
-                          else showNotification(useSellerStore.getState().error || 'Failed to delete product', 'error');
-                        }
+                        handlePermanentDelete(item);
                       }}
-                      className="p-1.5 sm:p-2 text-gray-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors cursor-pointer"
+                      className="p-1.5 sm:p-2 text-gray-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
                       title="Delete Product"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="w-4 h-4 text-red-500" />
                     </button>
                   </div>
                 </div>
@@ -378,16 +411,26 @@ const InventoryView = ({ products, setIsAddProductModalOpen, setIsCreateDealModa
                   <p className="text-xs text-red-500 font-medium mb-4">Stock: 0 units</p>
                   <div className="mt-auto flex justify-between items-center pt-4 border-t border-gray-100 dark:border-gray-800">
                     <span className="font-mono text-gray-500">₦{Number(item.price || 0).toLocaleString()}</span>
-                    <button 
-                      onClick={() => {
-                        setRestoreProductItem(item);
-                        setRestoreStock('10');
-                        setRestoreModalOpen(true);
-                      }}
-                      className="flex items-center gap-1 text-sm font-medium bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 px-3 py-1.5 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" /> Restore
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button 
+                        type="button"
+                        onClick={() => handlePermanentDelete(item)}
+                        className="p-1.5 text-red-500 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors cursor-pointer"
+                        title="Delete Permanently"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                      <button 
+                        onClick={() => {
+                          setRestoreProductItem(item);
+                          setRestoreStock('10');
+                          setRestoreModalOpen(true);
+                        }}
+                        className="flex items-center gap-1 text-sm font-medium bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 px-3 py-1.5 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" /> Restore
+                      </button>
+                    </div>
                   </div>
                 </div>
               </motion.div>
@@ -396,60 +439,63 @@ const InventoryView = ({ products, setIsAddProductModalOpen, setIsCreateDealModa
         </div>
       )}
 
-      <AnimatePresence>
-        {restoreModalOpen && restoreProductItem && (
-          <motion.div 
-            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4"
-          >
+      {typeof document !== 'undefined' && createPortal(
+        <AnimatePresence>
+          {restoreModalOpen && restoreProductItem && (
             <motion.div 
-              initial={{ scale: 0.9, y: 20 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.9, y: 20 }}
-              className="bg-white dark:bg-[#111] border border-[var(--accent-gray)] rounded-2xl w-full max-w-sm p-6 shadow-2xl"
+              initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+              className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-4"
             >
-              <div className="w-12 h-12 rounded-full bg-blue-50 dark:bg-blue-900/20 flex items-center justify-center mb-4">
-                <RefreshCw className="w-6 h-6 text-blue-500" />
-              </div>
-              <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Restore Product</h3>
-              <p className="text-sm text-[var(--text-muted)] mb-6 leading-relaxed">
-                Enter new stock quantity to make <span className="font-semibold text-gray-900 dark:text-white">{restoreProductItem.title}</span> active again.
-              </p>
-              <div className="mb-6">
-                <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-2 uppercase tracking-wide">Stock Quantity</label>
-                <input 
-                  type="number" 
-                  min="1"
-                  value={restoreStock}
-                  onChange={(e) => setRestoreStock(e.target.value)}
-                  className="w-full bg-gray-50 dark:bg-gray-900 border border-[var(--accent-gray)] rounded-xl px-4 py-3 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-shadow"
-                />
-              </div>
-              <div className="flex gap-3 justify-end">
-                <button 
-                  onClick={() => { setRestoreModalOpen(false); setRestoreProductItem(null); }}
-                  className="px-5 py-2.5 rounded-xl text-sm font-bold text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button 
-                  onClick={async () => {
-                    const stockNum = parseInt(restoreStock, 10);
-                    if (stockNum > 0) {
-                      const success = await restoreProduct(restoreProductItem.id, stockNum);
-                      if (success) showNotification('Product restored successfully!', 'success');
-                      else showNotification('Failed to restore product', 'error');
-                    }
-                    setRestoreModalOpen(false);
-                    setRestoreProductItem(null);
-                  }}
-                  className="px-5 py-2.5 rounded-xl text-sm font-bold bg-blue-600 text-white hover:bg-blue-700 transition-colors shadow-lg shadow-blue-600/20"
-                >
-                  Restore Product
-                </button>
-              </div>
+              <motion.div 
+                initial={{ scale: 0.9, y: 20 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.9, y: 20 }}
+                className="bg-white dark:bg-[#111] border border-[var(--accent-gray)] rounded-2xl w-full max-w-sm p-6 shadow-2xl"
+              >
+                <div className="w-12 h-12 rounded-full bg-blue-50 dark:bg-blue-900/20 flex items-center justify-center mb-4">
+                  <RefreshCw className="w-6 h-6 text-blue-500" />
+                </div>
+                <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Restore Product</h3>
+                <p className="text-sm text-[var(--text-muted)] mb-6 leading-relaxed">
+                  Enter new stock quantity to make <span className="font-semibold text-gray-900 dark:text-white">{restoreProductItem.title}</span> active again.
+                </p>
+                <div className="mb-6">
+                  <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-2 uppercase tracking-wide">Stock Quantity</label>
+                  <input 
+                    type="number" 
+                    min="1"
+                    value={restoreStock}
+                    onChange={(e) => setRestoreStock(e.target.value)}
+                    className="w-full bg-gray-50 dark:bg-gray-900 border border-[var(--accent-gray)] rounded-xl px-4 py-3 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-shadow"
+                  />
+                </div>
+                <div className="flex gap-3 justify-end">
+                  <button 
+                    onClick={() => { setRestoreModalOpen(false); setRestoreProductItem(null); }}
+                    className="px-5 py-2.5 rounded-xl text-sm font-bold text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button 
+                    onClick={async () => {
+                      const stockNum = parseInt(restoreStock, 10);
+                      if (stockNum > 0) {
+                        const success = await restoreProduct(restoreProductItem.id, stockNum);
+                        if (success) showNotification('Product restored successfully!', 'success');
+                        else showNotification('Failed to restore product', 'error');
+                      }
+                      setRestoreModalOpen(false);
+                      setRestoreProductItem(null);
+                    }}
+                    className="px-5 py-2.5 rounded-xl text-sm font-bold bg-blue-600 text-white hover:bg-blue-700 transition-colors shadow-lg shadow-blue-600/20"
+                  >
+                    Restore Product
+                  </button>
+                </div>
+              </motion.div>
             </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          )}
+        </AnimatePresence>,
+        document.body
+      )}
 
       <AiInsightsModal 
         isOpen={showProductAiModal}

@@ -311,8 +311,14 @@ export default function PayAIOrderTracker({
         {filteredShipments.length === 0 ? (
           <div className="neu-panel p-10 text-center text-[var(--text-muted)] rounded-3xl">
             <Box size={36} className="opacity-30 mb-2 mx-auto text-blue-500" />
-            <h4 className="font-bold text-sm text-[var(--text-main)]">No shipments matching query</h4>
-            <p className="text-xs mt-1">Try another tracking code or search the global carrier network.</p>
+            <h4 className="font-bold text-sm text-[var(--text-main)]">
+              {searchCode.trim() ? 'No shipments matching query' : 'No active shipments yet'}
+            </h4>
+            <p className="text-xs mt-1">
+              {searchCode.trim() 
+                ? 'Try another tracking code or search the global carrier network.' 
+                : 'Orders confirmed through checkout will appear here with live carrier tracking.'}
+            </p>
 
             {searchCode.trim().length >= 4 && (
               <div className="mt-4">

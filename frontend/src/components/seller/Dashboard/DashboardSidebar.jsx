@@ -1,6 +1,8 @@
 import React from 'react';
 import GXIcon from '../../shared/assets/GXIcon';
 import { useNavigate } from 'react-router-dom';
+import { Sparkles } from 'lucide-react';
+import { useQRStore } from '../../../store/qrStore';
 
 const CapsuleButton = ({ label, icon, onClick, isBlue, isItalic, colorClass, iconColorClass }) => {
   let textClass = 'text-[var(--text-main)]';
@@ -12,11 +14,11 @@ const CapsuleButton = ({ label, icon, onClick, isBlue, isItalic, colorClass, ico
   const isLogout = label === 'Logout';
 
   if (isActive) {
-    textClass = 'text-[#008cff] font-bold';
-    iClass = 'text-[#008cff]';
+    textClass = 'text-lime-700 dark:text-lime-300 font-bold';
+    iClass = 'text-lime-600 dark:text-lime-400';
   } else if (isUpgrade) {
-    textClass = 'text-[#e6a51a]';
-    iClass = 'text-[#e6a51a]';
+    textClass = 'text-amber-500';
+    iClass = 'text-amber-500';
   } else if (isLogout) {
     textClass = 'text-[#e33b42]';
     iClass = 'text-[#e33b42]';
@@ -32,23 +34,21 @@ const CapsuleButton = ({ label, icon, onClick, isBlue, isItalic, colorClass, ico
     <button
       type="button"
       onClick={onClick}
-      className={`w-full max-w-[200px] h-10 px-4 flex items-center gap-3 cursor-pointer group transition-all duration-200 ease-out flex-shrink-0 mx-auto rounded-xl neu-input hover:scale-[1.02] active:scale-[0.98] ${isActive ? '!shadow-[inset_4px_4px_8px_rgba(0,140,255,0.1),_inset_-4px_-4px_8px_rgba(0,140,255,0.2)]' : ''}`}
+      className={`w-full min-h-[44px] py-2.5 px-3.5 flex items-center gap-3 text-left cursor-pointer group transition-all duration-200 ease-out flex-shrink-0 rounded-2xl hover:scale-[1.015] active:scale-[0.985] ${
+        isActive
+          ? 'nue-glass-pill shadow-[var(--neu-shadow-sm)]'
+          : 'nue-glass-btn'
+      }`}
     >
       <div 
-        className={`w-4 h-4 flex items-center justify-center shrink-0 ${iClass} [&>svg]:w-[14px] [&>svg]:h-[14px] [&>svg]:stroke-[1.5] [&>svg]:fill-none`}
-        style={{
-          filter: isActive ? 'drop-shadow(0 0 2px rgba(0,140,255,.7))' :
-                  isUpgrade ? 'drop-shadow(0 0 2px rgba(230,165,26,.45))' :
-                  isLogout ? 'drop-shadow(0 0 2px rgba(227,59,66,.4))' : 'none'
-        }}
+        className={`w-4 h-4 flex items-center justify-center shrink-0 ${iClass} [&>svg]:w-[14px] [&>svg]:h-[14px] [&>svg]:stroke-[1.6] [&>svg]:fill-none`}
       >
         {icon}
       </div>
       <span 
-        className={`text-xs whitespace-nowrap leading-none ${textClass} ${isPerformance ? 'italic font-semibold' : 'font-medium'}`}
+        className={`text-xs flex-1 min-w-0 whitespace-normal leading-snug text-left ${textClass} ${isPerformance ? 'italic font-semibold' : 'font-semibold'}`}
         style={{
           fontFamily: isPerformance ? 'Georgia, "Times New Roman", serif' : undefined,
-          textShadow: isActive ? '0 0 4px rgba(0,140,255,.55)' : 'none'
         }}
       >
         {label}
@@ -64,21 +64,25 @@ const DashboardSidebar = ({
   isSidebarOpen, 
   setIsSidebarOpen, 
   user, 
+  storeConfig,
   handleLogout 
 }) => {
   const navigate = useNavigate();
+  const { openGraphicFlyer } = useQRStore();
   return (
-    <aside className={`fixed lg:sticky lg:top-24 top-[4px] h-[calc(100dvh-8px)] lg:h-[calc(100vh-8rem)] left-[4px] lg:left-0 z-50 w-72 transform transition-transform duration-300 ease-out ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0 flex-shrink-0`}>
-      <div className="neu-panel p-6 pt-24 lg:pt-6 !rounded-none h-full flex flex-col">
+    <aside
+      className={`fixed lg:sticky top-[calc(env(safe-area-inset-top,0px)+4.75rem)] lg:top-20 lg:mt-4 h-[calc(100dvh-env(safe-area-inset-top,0px)-5.5rem)] lg:h-[calc(100vh-6.5rem)] left-2 lg:left-0 z-[60] w-[292px] sm:w-[300px] transform transition-transform duration-300 ease-out ${isSidebarOpen ? 'translate-x-0' : '-translate-x-[110%]'} lg:translate-x-0 flex-shrink-0`}
+    >
+      <div className="neu-panel px-4 sm:px-5 pt-6 pb-5 rounded-3xl h-full flex flex-col">
         
-        <div className="flex w-full justify-between items-start mb-8 pb-6 border-b-2 border-white relative">
+        <div className="flex w-full justify-between items-start mt-1 mb-5 pb-5 border-b border-[var(--border-color)] relative">
           <div className="flex flex-col items-center w-full">
-            <div className={`w-16 h-16 bg-[var(--bg-primary)] shadow-[6px_6px_12px_rgba(163,177,198,0.5),-6px_-6px_12px_rgba(255,255,255,0.9)] text-[var(--text-main)] rounded-2xl mb-4 flex items-center justify-center text-xl font-bold ${user?.isVerified ? 'border-2 border-[#006cff]' : ''}`}>
+            <div className={`w-16 h-16 bg-[var(--bg-primary)] shadow-[var(--neu-shadow-sm)] text-[var(--text-main)] rounded-2xl mb-4 flex items-center justify-center text-xl font-bold ${user?.isVerified ? 'border-2 border-lime-500' : ''}`}>
               {(user?.fullName || 'S').substring(0, 2).toUpperCase()}
             </div>
-            <h3 className="font-bold text-[var(--text-main)] tracking-tight text-lg">{user?.fullName || 'Seller'}</h3>
+            <h3 className="font-bold text-[var(--text-main)] tracking-tight text-lg text-center px-2">{user?.fullName || 'Seller'}</h3>
             <p className="text-xs text-[var(--text-muted)] flex items-center gap-2 mt-1">
-              <span className={`w-2 h-2 rounded-full ${user?.isVerified ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`}></span> {user?.isVerified ? 'Store Online' : 'Unverified'}
+              <span className={`w-2 h-2 rounded-full ${user?.isVerified ? 'bg-lime-500 animate-pulse' : 'bg-amber-500'}`}></span> {user?.isVerified ? 'Store Online' : 'Unverified'}
             </p>
           </div>
           
@@ -91,7 +95,7 @@ const DashboardSidebar = ({
           </button>
         </div>
 
-        <nav className="flex flex-col items-center gap-[10px] flex-1 overflow-y-auto overscroll-contain px-2 hide-scrollbar pb-20 md:pb-0 pt-2">
+        <nav className="flex flex-col gap-2 flex-1 overflow-y-auto overscroll-contain px-1 hide-scrollbar pb-4 pt-1">
           {tabs.map((tab) => (
             <CapsuleButton 
               key={tab.id}
@@ -103,7 +107,34 @@ const DashboardSidebar = ({
           ))}
         </nav>
 
-        <div className="mt-4 pt-4 border-t border-[var(--border-color)] flex flex-col items-center gap-[10px] px-2 pb-6">
+        <div className="mt-4 pt-4 border-t border-[var(--border-color)] flex flex-col gap-2.5 px-1 pb-6">
+          <CapsuleButton
+            label="Promo Flyer Card"
+            icon={<Sparkles size={14} className="text-red-500" />}
+            onClick={() => {
+              const sellerSlug = storeConfig?.portfolioSlug || user?.username || user?.storeName?.toLowerCase().replace(/[^a-z0-9]+/g, '-') || user?.id || '';
+              const specificStoreUrl = sellerSlug ? `${window.location.origin}/store/${sellerSlug}` : `${window.location.origin}`;
+              openGraphicFlyer({
+                store: {
+                  id: user?.id,
+                  storeName: storeConfig?.storeName || user?.storeName || user?.fullName || 'My Store',
+                  slug: sellerSlug,
+                  storeUrl: specificStoreUrl,
+                  logoUrl: storeConfig?.logoUrl || user?.avatarUrl,
+                  bannerUrl: storeConfig?.bannerUrl || user?.bannerUrl,
+                  phone: storeConfig?.whatsappNumber || user?.phone
+                },
+                storeConfig: {
+                  ...(storeConfig || {}),
+                  storeUrl: specificStoreUrl
+                },
+                storeUrl: specificStoreUrl
+              });
+              setIsSidebarOpen(false);
+            }}
+            colorClass="text-red-500 font-bold"
+            iconColorClass="text-red-500"
+          />
           <CapsuleButton
             label="Upgrade Plan"
             icon={<GXIcon name="shared.star" size={14} />}

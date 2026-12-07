@@ -106,8 +106,12 @@ if (needsGeneration) {
   console.log(`[ensure-prisma-client] Prisma Client provider mismatch. Recompiling client for ${targetProvider}...`);
   try {
     const relSchema = path.relative(root, targetSchema);
-    const localPrismaBin = path.join(root, 'node_modules', '.bin', process.platform === 'win32' ? 'prisma.cmd' : 'prisma');
-    const prismaCmd = fs.existsSync(localPrismaBin) ? `"${localPrismaBin}"` : 'npx prisma';
+    const binName = process.platform === 'win32' ? 'prisma.cmd' : 'prisma';
+    const localPrismaBin = [
+      path.join(root, 'node_modules', '.bin', binName),
+      path.join(root, 'backend', 'node_modules', '.bin', binName),
+    ].find((p) => fs.existsSync(p));
+    const prismaCmd = localPrismaBin ? `"${localPrismaBin}"` : 'npx prisma';
 
     execSync(`${prismaCmd} generate --schema="${relSchema}"`, {
       cwd: root,

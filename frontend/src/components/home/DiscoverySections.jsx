@@ -10,14 +10,27 @@ const timeAgo = (d) => {
   return `${Math.floor(s / 86400)}d ago`;
 };
 
-const Avatar = ({ url, name, size = 'w-14 h-14', text = 'text-lg' }) =>
-  url ? (
-    <img src={url} alt={name} loading="lazy" className={`${size} rounded-full object-cover`} />
-  ) : (
-    <div className={`${size} rounded-full bg-[var(--bg-secondary)] flex items-center justify-center font-black ${text} text-[var(--text-muted)]`}>
-      {(name || '?').charAt(0).toUpperCase()}
+const Avatar = ({ url, name, size = 'w-14 h-14', text = 'text-lg' }) => {
+  const [hasError, setHasError] = useState(false);
+
+  if (url && !hasError) {
+    return (
+      <img
+        src={url}
+        alt={name || 'Store'}
+        loading="lazy"
+        onError={() => setHasError(true)}
+        className={`${size} rounded-full object-cover bg-[var(--bg-secondary)]`}
+      />
+    );
+  }
+
+  return (
+    <div className={`${size} rounded-full bg-gradient-to-br from-zinc-800 to-zinc-900 dark:from-zinc-800 dark:to-zinc-950 border border-white/10 flex items-center justify-center font-black ${text} text-lime-400 select-none`}>
+      {(name || '?').trim().charAt(0).toUpperCase()}
     </div>
   );
+};
 
 export const SectionHeader = ({ title, action }) => {
   if (!title && !action) return null;
@@ -68,7 +81,7 @@ export function SellerStoriesSection({ stories = [] }) {
   if (!stories || stories.length === 0) return null;
 
   return (
-    <section className="py-4" aria-label="Seller stories">
+    <section className="py-4 dark:bg-[#090b0f]/86 dark:backdrop-blur-2xl dark:border dark:border-white/12 dark:rounded-3xl dark:p-5 dark:sm:p-6 dark:shadow-[0_20px_44px_-16px_rgba(0,0,0,0.82)]" aria-label="Seller stories">
       <div className="flex gap-5 overflow-x-auto pb-2 hide-scrollbar">
         {stories.map(s => (
           <button
@@ -77,7 +90,7 @@ export function SellerStoriesSection({ stories = [] }) {
             onClick={() => navigate('/feed')}
             className="flex flex-col items-center gap-2 shrink-0 group cursor-pointer"
           >
-            <div className="p-[3px] rounded-full bg-gradient-to-tr from-amber-400 via-rose-500 to-violet-600 group-hover:scale-105 transition-transform duration-300">
+            <div className="p-[3px] rounded-full bg-gradient-to-tr from-lime-400 via-lime-500 to-lime-600 group-hover:scale-105 transition-transform duration-300 shadow-[0_0_12px_rgba(132,204,22,0.28)]">
               <div className="p-[2px] rounded-full bg-[var(--bg-primary)]">
                 <Avatar url={s.avatarUrl} name={s.name} size="w-16 h-16 md:w-20 md:h-20" text="text-xl md:text-2xl" />
               </div>
@@ -92,12 +105,34 @@ export function SellerStoriesSection({ stories = [] }) {
 
 export function StoresNearYouSection({ stores = [] }) {
   if (!stores || stores.length === 0) return null;
-  const storeLink = (s) => (s.portfolioSlug ? `/store/${s.portfolioSlug}` : `/seller/${s.sellerId}`);
+  const storeLink = (s) => '/store/' + (s.portfolioSlug || s.slug || (s.id ? 'store-' + s.id : s.sellerId ? 'store-' + s.sellerId : 'store'));
+
+  // Deduplicate by normalized storeName & filter out spammy test/no-returns placeholders
+  const cleanStores = React.useMemo(() => {
+    const seenNames = new Set();
+    return stores.filter((s) => {
+      const rawName = (s?.storeName || '').trim();
+      const lower = rawName.toLowerCase();
+      if (!rawName || lower.includes('strict policy') || lower.includes('no returns') || lower.includes('test')) {
+        return false;
+      }
+      if (seenNames.has(lower)) return false;
+      seenNames.add(lower);
+      return true;
+    }).slice(0, 12);
+  }, [stores]);
+
+  if (cleanStores.length === 0) return null;
 
   return (
-    <section className="py-4" aria-label="Stores near you">
+    <section className="py-4 dark:bg-[#090b0f]/86 dark:backdrop-blur-2xl dark:border dark:border-white/12 dark:rounded-3xl dark:p-5 dark:sm:p-6 dark:shadow-[0_20px_44px_-16px_rgba(0,0,0,0.82)]" aria-label="Stores near you">
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="text-sm font-black uppercase tracking-wider text-[var(--text-muted)]">
+          Verified Local Boutiques
+        </h3>
+      </div>
       <div className="flex gap-6 overflow-x-auto pb-2 hide-scrollbar snap-x">
-        {stores.map(s => (
+        {cleanStores.map(s => (
           <Link
             key={s.id}
             to={storeLink(s)}
@@ -105,7 +140,7 @@ export function StoresNearYouSection({ stores = [] }) {
             rel="noopener noreferrer"
             className="flex flex-col items-center gap-2 shrink-0 group snap-start cursor-pointer"
           >
-            <div className="p-[3px] rounded-full bg-gradient-to-tr from-emerald-400 via-teal-500 to-indigo-600 group-hover:scale-105 transition-transform duration-300 shadow-sm">
+            <div className="p-[3px] rounded-full bg-gradient-to-tr from-lime-400 via-lime-500 to-lime-600 group-hover:scale-105 transition-transform duration-300 shadow-sm">
               <div className="p-[2px] rounded-full bg-[var(--bg-primary)]">
                 <Avatar url={s.logoUrl} name={s.storeName} size="w-16 h-16 md:w-20 md:h-20" text="text-xl md:text-2xl" />
               </div>
@@ -140,7 +175,7 @@ export function SellerPostsSection({ posts = [] }) {
           <Link
             key={p.id}
             to={p.productId ? `/product/${p.productId}` : '/feed'}
-            className="neu-card overflow-hidden hover:-translate-y-1 transition-transform"
+            className="nue-glass-card overflow-hidden hover:-translate-y-1 transition-transform"
           >
             {p.mediaUrl && (
               /\.(mp4|webm|mov)(\?|$)/i.test(p.mediaUrl) ? (

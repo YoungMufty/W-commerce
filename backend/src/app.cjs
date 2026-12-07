@@ -218,8 +218,17 @@ app.use((req, res, next) => {
 });
 app.use(compression()); // Gzip compression
 app.get('/favicon.ico', (req, res) => {
-    res.type('image/svg+xml');
-    res.sendFile(path.join(__dirname, 'assets', 'logo.svg'));
+    const candidates = [
+        path.join(__dirname, 'assets', 'logo.svg'),
+        path.join(__dirname, '..', '..', 'frontend', 'public', 'favicon.svg'),
+        path.join(__dirname, '..', '..', 'frontend', 'dist', 'favicon.svg'),
+    ];
+    const found = candidates.find(fileExists);
+    if (found) {
+        res.type('image/svg+xml');
+        return res.sendFile(found);
+    }
+    return res.status(204).end();
 });
 app.use(geoIPMiddleware); // Auto-detect region
 app.use(cookieParser());
@@ -293,8 +302,29 @@ if (isProduction && !process.env.VERCEL) {
     }
 }
 
+const allowedProdOrigins = new Set(
+    [
+        ...(process.env.FRONTEND_URL || '').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean),
+        ...(process.env.CORS_ALLOWED_ORIGINS || '').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean),
+        process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null,
+        process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : null,
+    ].filter(o => o && !o.includes('CHANGE_ME') && !o.includes('REPLACE'))
+);
+
 app.use(cors({
-    origin: process.env.NODE_ENV === 'production' ? process.env.FRONTEND_URL : true,
+    origin: process.env.NODE_ENV === 'production'
+        ? (origin, callback) => {
+            // Allow same-origin / server-to-server / curl requests without Origin header
+            if (!origin) return callback(null, true);
+            const normalized = origin.replace(/\/+$/, '');
+            if (allowedProdOrigins.has(normalized)) return callback(null, true);
+            // On Vercel, allow deployment preview/production *.vercel.app origins or when FRONTEND_URL is not configured yet
+            if (process.env.VERCEL && (/^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(normalized) || allowedProdOrigins.size === 0)) {
+                return callback(null, true);
+            }
+            return callback(null, false);
+        }
+        : true,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: [
@@ -600,7 +630,7 @@ const initializeCron = async () => {
         registerEscrowV2Jobs(cronJobManager);    // Phase 6 — Earnings Ledger + Escrow Release
         registerOutboxJobs(cronJobManager);      // Phase 10 — Outbox retry (notifications + domain events)
         require('./cron/sellerBanningCron').initBanningCron(); // Seller Banning Rating System
-        require('./cron/payaiFulfillmentCron').initPayAIFulfillmentCron(); // Proactive Fulfillment & Milestone Monitor
+        // PayAI fulfillment cron disabled
         globalStartup.cronStarted = true;
         logger.info('✅ Cron jobs registered and started (singleton)');
     } catch (error) {
@@ -619,11 +649,13 @@ if (!process.env.VERCEL) {
 const { registerEventHandlers } = require('./services/domainEventHandlers');
 registerEventHandlers();
 
-// Phase 10 — Initialize Event Bus (Redis Pub/Sub in prod, in-process in dev)
+// Phase 10 — Initialize Event Bus (Redis Pub/Sub in prod, in-process in dev; skipped in serverless)
 const eventBus = require('./services/eventBus');
-eventBus.initialize(redisManager)
-    .then(() => eventBus.registerBuiltinConsumers())
-    .catch(err => logger.error(`[EventBus] Init failed: ${err.message}`));
+if (!process.env.VERCEL) {
+    eventBus.initialize(redisManager)
+        .then(() => eventBus.registerBuiltinConsumers())
+        .catch(err => logger.error(`[EventBus] Init failed: ${err.message}`));
+}
 
 // ── API Routes ───────────────────────────────────────────────────────────────
 // All routes registered once, under /api/v1/ prefix only.
@@ -715,7 +747,7 @@ app.use(['/api/stores', '/api/v1/stores', '/api/store', '/api/v1/store'], requir
 app.use(['/api/messages', '/api/v1/messages'], require('./routes/messageRoutes'));
 
 // W-Commerce PayAI International Shopping Layer
-app.use(['/api/v1', '/api'], require('./routes/payaiRoutes'));
+// PayAI routes disabled
 
 // User story-statuses (WhatsApp-style) — in-memory store until DB model is added
 const _statusStore = [];
@@ -756,7 +788,10 @@ app.use(['/api/flash-deals', '/api/v1/flash-deals'], require('./routes/flashDeal
 app.use(['/api/disputes', '/api/v1/disputes'], require('./routes/disputeRoutes'));
 // Review Routes - was missing, added during OS-02 audit
 app.use(['/api/reviews', '/api/v1/reviews'], require('./routes/reviewRoutes'));
-app.use('/uploads', express.static(require('path').join(__dirname, '..', 'storage', 'uploads'), {
+const uploadsStaticDir = (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME)
+    ? path.join(require('os').tmpdir(), 'w-commerce-uploads')
+    : path.join(__dirname, '..', 'storage', 'uploads');
+app.use('/uploads', express.static(uploadsStaticDir, {
     maxAge: '30d',  // Uploaded media is immutable (hash-named) — cache aggressively
     etag: true,
     lastModified: true,

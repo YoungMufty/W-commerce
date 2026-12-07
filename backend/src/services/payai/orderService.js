@@ -1906,6 +1906,26 @@ class PayAIOrderService {
 
     const isPaid = order.paymentStatus === 'VERIFIED';
 
+    // Verify record exists in payAIOrder before running update, or fallback cleanly
+    let targetPayAIOrder = null;
+    try {
+      targetPayAIOrder = await prisma.payAIOrder.findUnique({ where: { id: order.id } });
+    } catch (_) {}
+
+    if (!targetPayAIOrder) {
+      const fallbackMainOrder = await prisma.order.findUnique({ where: { id: order.id } }).catch(() => null);
+      if (fallbackMainOrder) {
+        order.source = 'MAIN_ORDER';
+        return this.cancelOrder({ orderId: fallbackMainOrder.id, reason, actorId });
+      }
+      const fallbackMo = await prisma.marketplaceOrder.findUnique({ where: { id: order.id } }).catch(() => null);
+      if (fallbackMo) {
+        order.source = 'MARKETPLACE';
+        return this.cancelOrder({ orderId: fallbackMo.id, reason, actorId });
+      }
+      throw new Error(`Order #${order.orderNumber || order.id} was not found for cancellation.`);
+    }
+
     const [cancelledOrder] = await prisma.$transaction([
       prisma.payAIOrder.update({
         where: { id: order.id },

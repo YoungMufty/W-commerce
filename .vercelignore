@@ -1,0 +1,48 @@
+# Keep Vercel deployments lean and prevent hitting the 250 MB Serverless Function limit
+node_modules
+frontend/node_modules
+backend/node_modules
+frontend/dist
+dist
+
+# Never upload local secrets or dev databases
+.env
+.env.*
+!.env.example
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.db.bak
+database/prisma/prisma/
+database/prisma/*.db*
+
+# Local uploads and logs (use Cloudinary/S3 in production)
+backend/storage/
+storage/
+public/uploads/
+logs/
+*.log
+
+# Tests, scratch files, archives, and non-app folders
+_archive/
+scratch/
+temp_portfolio/
+ultra3pro-portfolio/
+aws-cds-solution/
+docs/
+architecture/
+models/
+prisma_old/
+devpost/
+.agents/
+.claude/
+.github/
+.idea/
+.vscode/
+backend/src/tests/
+scripts/archive/
+profile-*.cjs
+test-serverless.cjs
+*.zip
+*.tar.gz

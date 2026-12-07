@@ -1,171 +1,241 @@
-import React, { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { ShoppingCart, User, Menu, Sparkles, WifiOff, QrCode } from 'lucide-react';
-import SearchBar from './SearchBar';
-import MegaMenu from './MegaMenu';
-import NotificationBell from './NotificationBell';
+import React, { useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { 
+  ShoppingBag, Flame, Globe, Store, 
+  Menu, Sun, Moon, QrCode, User, ExternalLink, LayoutDashboard
+} from 'lucide-react';
 import MobileDrawer from './MobileDrawer';
-import OpenSlugLogo from './OpenSlugLogo';
-import { useCartStore } from '../../store/cartStore';
 import { useAuthStore } from '../../store/authStore';
+import { useSellerStore } from '../../store/sellerStore';
 import { useQRStore } from '../../store/qrStore';
+import { useSidebarStore } from '../../store/sidebarStore';
 import { useTheme } from '../../context/ThemeContext';
-import { ROUTES } from '../../constants/routes';
-import { useOffline } from '../../offline/useOffline';
+import { isSellerUser, getSellerStorePath } from '../../utils/sellerAccess';
 
-const Navbar = ({ onSearch, onCategorySelect }) => {
-  const { cartItems } = useCartStore();
-  const { isAuthenticated, user, logout } = useAuthStore();
+export default function Navbar() {
+  const location = useLocation();
+  const { isAuthenticated, user } = useAuthStore();
   const { theme, toggleTheme } = useTheme();
-  const { isOnline, pendingCount } = useOffline();
   const isDarkMode = theme === 'dark';
-  const navigate = useNavigate();
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const { openScanner } = useQRStore();
-  
-  
-  
-  const handleSearch = (q) => {
-    if (onSearch) {
-      onSearch(q);
+  const { toggleCollapsed } = useSidebarStore();
+
+  const handleMenuToggle = () => {
+    if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+      toggleCollapsed();
     } else {
-      navigate(`/?search=${encodeURIComponent(q)}`);
+      setIsMobileDrawerOpen(true);
     }
   };
 
-  const handleCategorySelect = (cat, sub) => {
-    if (onCategorySelect) {
-      onCategorySelect(cat, sub);
-    } else {
-      navigate(`/?category=${encodeURIComponent(cat.toLowerCase())}`);
-    }
-  };
+  const userRole = user?.role?.toUpperCase();
+  const storeConfig = useSellerStore((s) => s.storeConfig);
+  const isSeller = isAuthenticated && isSellerUser(user);
+  const isAdmin = isAuthenticated && userRole === 'ADMIN';
 
-  const getDashboardRoute = () => {
-    if (!user) return ROUTES.LOGIN;
-    const role = user.role?.toUpperCase();
-    switch(role) {
-      case 'ADMIN': return ROUTES.ADMIN_DASHBOARD;
-      case 'SELLER': return ROUTES.SELLER_DASHBOARD;
-      case 'BUYER':
-      case 'USER':
-      default: return ROUTES.BUYER_DASHBOARD;
-    }
+  // Seller's specific storefront URL
+  const myStorePath = getSellerStorePath(user, storeConfig);
+
+  const isActive = (path) => {
+    if (path === '/shop') return location.pathname === '/' || location.pathname === '/shop';
+    return location.pathname.startsWith(path);
   };
 
   return (
     <>
-    <nav 
-      className="fixed top-[4px] left-[4px] right-[4px] z-[60] neu-panel !rounded-none transition-all duration-300 overflow-hidden sm:overflow-visible !border-b-[3px] !border-solid !border-white dark:!border-white"
-    >
-      <div className="max-w-7xl mx-auto px-6 sm:px-8 h-16 flex items-center justify-between gap-1 sm:gap-4">
-        
-        {/* Left Side: Logo */}
-        <div className="flex items-center gap-2 sm:gap-6 flex-1">
-          <button 
-            className="lg:hidden p-2 text-[var(--text-main)] hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
-            onClick={() => setIsMobileDrawerOpen(true)}
-          >
-            <Menu size={24} />
-          </button>
-          {/* OpenSlug 3D Blender Brand Logo with Framer Motion */}
-          <Link to="/" className="inline-flex items-center select-none shrink-0">
-            <OpenSlugLogo size="md" showText={true} showBadge={true} showTagline={false} />
-          </Link>
-        </div>
-
-        {/* Center: Search & Filter Menu */}
-        <div className="hidden lg:flex flex-1 justify-center items-center gap-1 sm:gap-4 mx-1 sm:mx-4">
-          <SearchBar onSearch={handleSearch} />
-          <MegaMenu onCategorySelect={handleCategorySelect} />
-        </div>
-
-        {/* Right Side: Icons & Auth */}
-        <div className="flex gap-2 sm:gap-3 shrink-0 items-center justify-end flex-1">
-          <Link
-            to={ROUTES.PAYAI}
-            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl font-bold text-xs bg-gradient-to-r from-blue-600/10 via-indigo-600/10 to-purple-600/10 hover:from-blue-600/20 hover:to-purple-600/20 text-blue-600 dark:text-blue-400 border border-blue-500/20 shadow-sm transition-all duration-200 shrink-0"
-            title="PayAI Cross-Border International Shopping"
-            aria-label="PayAI Cross-Border International Shopping"
-          >
-            <Sparkles size={14} className="text-indigo-500 animate-pulse shrink-0" />
-            <span className="text-[9px] uppercase px-1 py-0.2 bg-blue-600 text-white rounded font-extrabold">NEW</span>
-          </Link>
-
-          {!isOnline && (
-            <Link
-              to="/offline"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl font-bold text-xs bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/40 hover:bg-amber-500/25 transition-all shrink-0"
-              title="Working Offline — Click to open Offline Hub"
-            >
-              <WifiOff size={14} className="animate-pulse" />
-              <span className="hidden md:inline">Offline</span>
-              {pendingCount > 0 && (
-                <span className="px-1.5 py-0.2 bg-amber-500 text-slate-950 rounded-full text-[10px] font-black">
-                  {pendingCount}
-                </span>
-              )}
-            </Link>
-          )}
-
-          <button 
-            onClick={toggleTheme} 
-            className="neu-button w-10 h-10 shrink-0 flex items-center justify-center rounded-xl"
-          >
-            {isDarkMode ? <span className="text-lg drop-shadow-md">☀️</span> : <span className="text-lg drop-shadow-md">🌙</span>}
-          </button>
+      <nav className="fixed top-0 left-0 right-0 z-50 bg-[var(--bg-primary)]/85 backdrop-blur-2xl border-b border-[var(--border-color)] shadow-[0_4px_20px_-8px_rgba(15,23,42,0.08)] dark:shadow-[0_4px_24px_-8px_rgba(0,0,0,0.65)] transition-colors duration-200 overflow-x-clip" style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}>
+        <div className="w-full max-w-7xl mx-auto px-3 sm:px-4 md:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
           
-          <div className="shrink-0 w-10 h-10">
-            <NotificationBell />
+          {/* Left: Mobile Drawer Trigger + Wordmark (No App Icon) */}
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={handleMenuToggle}
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl nue-glass-btn cursor-pointer flex items-center justify-center shrink-0 focus:outline-none outline-none"
+              aria-label="Toggle Navigation Menu"
+              title="Toggle Navigation Menu"
+            >
+              <Menu size={18} />
+            </button>
+
+            <Link to={isSeller ? '/seller/dashboard' : '/'} className="inline-flex items-center gap-1.5 min-w-0 select-none focus:outline-none outline-none" aria-label="OpenSlug Home">
+              <span className="inline-flex items-center rounded-xl dark:bg-white/95 dark:px-2 dark:py-0.5 dark:shadow-sm">
+                <img src="/openslug-logo.png" alt="OpenSlug" className="h-7 sm:h-8 w-auto object-contain" />
+              </span>
+              <span className="hidden sm:inline-flex items-center gap-1 text-[9px] font-black tracking-wider uppercase px-2 py-0.5 rounded-full nue-glass-pill shrink-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-lime-500 dark:bg-lime-400 animate-pulse" />
+                PRO
+              </span>
+            </Link>
           </div>
 
-          <button
-            onClick={() => openScanner()}
-            className="neu-button w-10 h-10 shrink-0 flex items-center justify-center rounded-xl text-[var(--text-main)] hover:text-blue-500 transition-colors"
-            title="Scan QR Code (Product, Store, Order, Receipt, Transaction)"
-            aria-label="Scan QR Code"
-          >
-            <QrCode size={19} />
-          </button>
-
-          <Link to="/cart" className="hidden sm:flex relative neu-button w-10 h-10 hover:text-[var(--text-main)] shrink-0 items-center justify-center group rounded-xl text-[var(--text-main)]">
-            <ShoppingCart size={20} className="transition-transform duration-300 group-hover:scale-110 text-[var(--text-main)] dark:text-white" />
-            {cartItems?.length > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-gradient-to-r from-red-500 to-rose-600 text-white rounded-full text-[10px] font-bold flex items-center justify-center shadow-md border border-white dark:border-gray-800 animate-pulse">
-                {cartItems.reduce((acc, item) => acc + item.quantity, 0)}
-              </span>
-            )}
-          </Link>
-          
-          <div className="hidden sm:flex items-center gap-3">
-            {isAuthenticated ? (
-              <Link to={getDashboardRoute()} className="flex neu-button-primary px-4 sm:px-6 py-2.5 items-center gap-2 shrink-0">
-                <User size={18} /> <span className="hidden lg:inline tracking-tight">Dashboard</span>
-              </Link>
-            ) : (
+          {/* Center Navigation Links */}
+          <div className="hidden lg:flex items-center gap-1.5 xl:gap-2 shrink-0">
+            {isSeller ? (
+              /* SELLER: STRICTLY 3 ALLOWED ROUTES (Seller Dashboard, Their Store, Feed Page) */
               <>
-                <Link to={ROUTES.LOGIN} className="text-sm font-bold text-[var(--text-muted)] hover:text-[#006cff] transition-colors">
-                  Login
+                <Link
+                  to="/seller/dashboard"
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all duration-200 whitespace-nowrap focus:outline-none outline-none ${
+                    isActive('/seller')
+                      ? 'nue-glass-pill shadow-sm'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-black/5 dark:hover:bg-white/5'
+                  }`}
+                  title="Seller Dashboard"
+                >
+                  <Store size={15} className="text-lime-600 dark:text-slate-100" />
+                  <span>Seller Dashboard</span>
                 </Link>
-                <Link to={ROUTES.SIGNUP} className="flex neu-button-primary px-4 sm:px-6 py-2.5 items-center gap-2 shrink-0">
-                  <User size={18} /> <span className="hidden lg:inline tracking-tight">Sign Up</span>
+
+                <Link
+                  to={myStorePath}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all duration-200 whitespace-nowrap focus:outline-none outline-none ${
+                    isActive('/store')
+                      ? 'nue-glass-pill shadow-sm'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-black/5 dark:hover:bg-white/5'
+                  }`}
+                  title="View Your Public Store"
+                >
+                  <ExternalLink size={15} className="text-lime-600 dark:text-slate-100" />
+                  <span>Their Store</span>
+                </Link>
+
+                <Link
+                  to="/feed"
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all duration-200 whitespace-nowrap focus:outline-none outline-none ${
+                    isActive('/feed')
+                      ? 'nue-glass-pill shadow-sm'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-black/5 dark:hover:bg-white/5'
+                  }`}
+                  title="Social Feed"
+                >
+                  <Flame size={15} className="text-lime-600 dark:text-slate-100" />
+                  <span>Feed Page</span>
+                </Link>
+              </>
+            ) : (
+              /* BUYER: ONLY 4 ACTIVE BUTTONS (Buyer Dashboard, Shop Page, Global Page, Feed Page) */
+              <>
+                {isAuthenticated && (
+                  <Link
+                    to="/buyer/dashboard"
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all duration-200 whitespace-nowrap focus:outline-none outline-none ${
+                      isActive('/buyer')
+                        ? 'nue-glass-pill shadow-sm'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-black/5 dark:hover:bg-white/5'
+                    }`}
+                    title="Buyer Dashboard"
+                  >
+                    <LayoutDashboard size={15} className="text-lime-600 dark:text-slate-100" />
+                    <span>Buyer Dashboard</span>
+                  </Link>
+                )}
+
+                <Link
+                  to="/shop"
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all duration-200 whitespace-nowrap focus:outline-none outline-none ${
+                    isActive('/shop')
+                      ? 'nue-glass-pill shadow-sm'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-black/5 dark:hover:bg-white/5'
+                  }`}
+                  title="Discover Marketplace"
+                >
+                  <ShoppingBag size={14} className="text-lime-600 dark:text-slate-100" />
+                  <span>Marketplace</span>
+                </Link>
+
+                <Link
+                  to="/deals"
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all duration-200 whitespace-nowrap focus:outline-none outline-none ${
+                    isActive('/deals')
+                      ? 'nue-glass-pill shadow-sm'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-black/5 dark:hover:bg-white/5'
+                  }`}
+                  title="Global Deals"
+                >
+                  <Globe size={14} className="text-lime-600 dark:text-slate-100" />
+                  <span>Global Deals</span>
+                </Link>
+
+                <Link
+                  to="/feed"
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all duration-200 whitespace-nowrap focus:outline-none outline-none ${
+                    isActive('/feed')
+                      ? 'nue-glass-pill shadow-sm'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-black/5 dark:hover:bg-white/5'
+                  }`}
+                  title="Social Feed"
+                >
+                  <Flame size={14} className="text-lime-600 dark:text-slate-100" />
+                  <span>Live Feed</span>
                 </Link>
               </>
             )}
           </div>
+
+          {/* Right Actions: Theme Toggle, QR Scanner, and Auth */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
+            {/* Theme Toggle Button */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl nue-glass-btn cursor-pointer shrink-0 flex items-center justify-center focus:outline-none outline-none"
+              title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              aria-label="Toggle Theme"
+            >
+              {isDarkMode ? <Sun size={16} className="text-slate-100" /> : <Moon size={16} className="text-slate-600" />}
+            </button>
+
+            {/* QR Scanner Trigger */}
+            <button
+              type="button"
+              onClick={() => openScanner()}
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl nue-glass-btn cursor-pointer shrink-0 flex items-center justify-center focus:outline-none outline-none"
+              title="Scan Store QR Code"
+              aria-label="Scan Store QR Code"
+            >
+              <QrCode size={16} className="text-lime-600 dark:text-slate-100" />
+            </button>
+
+            {/* Auth Buttons: User Profile / Sign In + Get Started (Zero clipping on mobile) */}
+            {isAuthenticated ? (
+              <Link
+                to={isSeller ? "/seller/dashboard" : isAdmin ? "/admin/dashboard" : "/buyer/dashboard"}
+                className="inline-flex items-center gap-1.5 h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl nue-glass-btn text-xs font-bold shrink-0 focus:outline-none outline-none whitespace-nowrap"
+                title="Account Profile"
+              >
+                <User size={15} className="shrink-0 text-lime-600 dark:text-slate-100" />
+                <span className="max-w-[84px] sm:max-w-[120px] truncate">{user?.name || user?.fullName || 'Account'}</span>
+              </Link>
+            ) : (
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <Link
+                  to="/login"
+                  className="hidden sm:inline-flex items-center h-9 sm:h-10 px-3 rounded-xl text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-main)] transition-colors shrink-0 whitespace-nowrap"
+                >
+                  Sign In
+                </Link>
+                <Link
+                  to="/signup"
+                  className="inline-flex items-center gap-1 h-9 sm:h-10 px-3 sm:px-4 rounded-xl nue-glass-primary active:scale-95 font-black text-xs transition-all cursor-pointer shrink-0 focus:outline-none outline-none select-none whitespace-nowrap"
+                >
+                  Get Started
+                </Link>
+              </div>
+            )}
+          </div>
+
         </div>
-      </div>
-    </nav>
-    <MobileDrawer 
-      isOpen={isMobileDrawerOpen} 
-      onClose={() => setIsMobileDrawerOpen(false)} 
-      isAuthenticated={isAuthenticated} 
-      user={user} 
-      cartItemsCount={cartItems?.length ? cartItems.reduce((acc, item) => acc + item.quantity, 0) : 0} 
-    />
+      </nav>
+
+      {/* Navigation Drawer for Android & Mobile */}
+      <MobileDrawer
+        isOpen={isMobileDrawerOpen}
+        onClose={() => setIsMobileDrawerOpen(false)}
+        isAuthenticated={isAuthenticated}
+        user={user}
+      />
     </>
   );
-};
-
-export default Navbar;
-
+}

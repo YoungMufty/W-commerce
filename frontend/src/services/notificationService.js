@@ -21,7 +21,7 @@ class NotificationService {
       try {
         await OneSignal.init({
           appId: ONESIGNAL_APP_ID,
-          allowLocalhostAsSecureOrigin: true, // For local dev
+          allowLocalhostAsSecureOrigin: Boolean(import.meta.env.DEV),
           notifyButton: {
             enable: false, // We use our own UI for subscribing
           },

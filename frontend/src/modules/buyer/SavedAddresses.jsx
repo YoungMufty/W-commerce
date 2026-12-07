@@ -28,9 +28,9 @@ const WSkeleton = ({ className }) => <div className={`animate-pulse bg-[var(--bg
 
 const labelIcons = { Home: Home, Work: Briefcase, Other: MoreHorizontal };
 const labelColors = { Home: 'text-blue-400 bg-blue-400/10', Work: 'text-purple-400 bg-purple-400/10', Other: 'text-[var(--text-muted)] bg-[var(--bg-tertiary)]' };
-const countryOptions = ['United States', 'United Kingdom', 'Canada', 'Australia', 'Germany', 'France'];
+const countryOptions = ['Nigeria', 'United States', 'United Kingdom', 'Canada', 'Australia', 'Germany', 'France'];
 
-const emptyForm = { type: 'Home', street: '', city: '', state: '', postalCode: '', country: 'United States' };
+const emptyForm = { type: 'Home', street: '', city: '', state: '', postalCode: '', country: 'Nigeria' };
 
 export default function SavedAddresses() {
   const { user } = useAuthStore();
@@ -75,7 +75,7 @@ export default function SavedAddresses() {
       city: addr.city || '', 
       state: addr.state || '', 
       postalCode: addr.postalCode || '', 
-      country: addr.country || 'United States' 
+      country: addr.country || 'Nigeria' 
     }); 
     setEditing(addr.id); 
     setShowModal(true); 

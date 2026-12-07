@@ -1,11 +1,11 @@
 import { PLACEHOLDER_IMAGE } from '@/constants/placeholders';
 import { resolveProductImage } from '@/utils/imageHelpers';
 import React from 'react';
-import { ResponsiveContainer, CartesianGrid, XAxis, YAxis, Tooltip, Area, AreaChart, PieChart, Pie, Cell } from 'recharts';
+import { ResponsiveContainer, CartesianGrid, XAxis, YAxis, Tooltip, Area, AreaChart } from 'recharts';
 import { motion } from 'framer-motion';
-import { TrendingUp, PackageSearch, AlertTriangle } from 'lucide-react';
+import { TrendingUp, PackageSearch } from 'lucide-react';
 
-const DashboardCharts = ({ performanceData, products, banningRate = 0 }) => {
+const DashboardCharts = ({ performanceData, products }) => {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 w-full max-w-full overflow-hidden mt-6">
       <motion.div 
@@ -146,52 +146,6 @@ const DashboardCharts = ({ performanceData, products, banningRate = 0 }) => {
           )}
         </div>
       </motion.div>
-      
-      <motion.div 
-        initial={{ opacity: 0, y: 20 }} 
-        animate={{ opacity: 1, y: 0 }} 
-        transition={{ duration: 0.5, delay: 0.2 }}
-        className="neu-card p-5 sm:p-7 transition-all duration-300 flex flex-col"
-      >
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <h3 className="text-lg font-bold text-[var(--text-main)] flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5 text-red-500" />
-              Banning Rate
-            </h3>
-            <p className="text-sm text-[var(--text-muted)] mt-1">Store suspension risk</p>
-          </div>
-        </div>
-        <div className="flex-1 flex flex-col items-center justify-center relative min-h-[160px]">
-          <ResponsiveContainer width="100%" height="100%">
-            <PieChart>
-              <Pie
-                data={[
-                  { name: 'Rate', value: banningRate },
-                  { name: 'Remaining', value: Math.max(0, 100 - banningRate) }
-                ]}
-                cx="50%"
-                cy="100%"
-                startAngle={180}
-                endAngle={0}
-                innerRadius={70}
-                outerRadius={90}
-                paddingAngle={0}
-                dataKey="value"
-                stroke="none"
-              >
-                <Cell key="cell-0" fill={banningRate >= 100 ? '#ef4444' : banningRate >= 50 ? '#f59e0b' : '#3b82f6'} />
-                <Cell key="cell-1" fill="#e5e7eb" />
-              </Pie>
-            </PieChart>
-          </ResponsiveContainer>
-          <div className="absolute inset-0 flex flex-col items-center justify-end pb-2 pointer-events-none">
-            <span className="text-3xl font-black text-[var(--text-main)]">{banningRate}%</span>
-            <span className="text-xs text-[var(--text-muted)] mt-1 font-semibold uppercase">{banningRate >= 100 ? 'Suspended' : 'Current Rate'}</span>
-          </div>
-        </div>
-      </motion.div>
-
     </div>
   );
 };

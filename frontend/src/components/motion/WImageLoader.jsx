@@ -67,12 +67,12 @@ export const WImageLoader = ({
         <video
           key={currentSrc}
           src={currentSrc}
-          controls={controls}
-          autoPlay={controls}
-          className={`absolute inset-0 w-full h-full ${objectFit} transition-all duration-700`}
-          muted={!controls}
+          autoPlay
+          loop
+          muted
           playsInline
           preload="metadata"
+          className={`absolute inset-0 w-full h-full ${objectFit} transition-all duration-700 pointer-events-none`}
           onLoadedData={() => setIsLoaded(true)}
           onError={handleError}
         />

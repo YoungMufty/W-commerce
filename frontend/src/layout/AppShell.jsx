@@ -1,24 +1,26 @@
 import React, { useEffect } from 'react';
 import { Outlet, useLocation, useOutlet } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import Navbar from '../components/shared/Navbar';
+import DesktopSidebar from '../components/shared/DesktopSidebar';
 import BottomNav from '../components/shared/BottomNav';
 import OfflineBanner from '../components/shared/OfflineBanner';
 import QlooAssistPopup from '../components/shared/QlooAssistPopup';
-import QRScanModal from '../components/qr/QRScanModal';
-import QRShareModal from '../components/qr/QRShareModal';
-import { WPageTransition } from '../components/motion/WPageTransition';
 import { notificationService } from '../services/notificationService';
 import { useAuthStore } from '../store/authStore';
+import { useSidebarStore } from '../store/sidebarStore';
 
 /**
  * Universal App Shell for W-Commerce.
  * Provides consistent theme background, text colors, and page transitions.
  */
-export const AppShell = ({ children, className = '' }) => {
+export const AppShell = ({ children = null, className = '' }) => {
   const location = useLocation();
   const { user } = useAuthStore();
+  const { isCollapsed } = useSidebarStore();
   const outlet = useOutlet();
+  const prefersReducedMotion = useReducedMotion();
+  const isFeedRoute = location.pathname.startsWith('/feed');
 
   useEffect(() => {
     // Initialize OneSignal when the app loads
@@ -35,24 +37,24 @@ export const AppShell = ({ children, className = '' }) => {
   }, [user]);
 
   return (
-    <div className={`min-h-screen border-[4px] border-white bg-[var(--bg-primary)] text-[var(--text-main)] transition-colors duration-300 flex flex-col box-border ${location.pathname.startsWith('/payai') ? 'overflow-hidden hide-scrollbar' : ''} ${className}`}>
+    <div className={`min-h-screen bg-[var(--bg-primary)] app-dark-canvas text-[var(--text-main)] transition-colors duration-300 flex flex-col box-border ${className}`}>
       <Navbar />
+      <DesktopSidebar />
       <OfflineBanner />
-      <AnimatePresence mode="wait">
-        <motion.div 
-          key={location.pathname}
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -15, scale: 0.98 }}
-          transition={{ type: "spring", stiffness: 260, damping: 25 }}
-          className={`flex-grow flex flex-col w-full min-h-0 relative overflow-x-hidden pt-16 ${location.pathname.startsWith('/payai') ? 'pb-0 overflow-hidden hide-scrollbar' : 'pb-28 sm:pb-0'}`}
-        >
-          {children ? children : (outlet ? React.cloneElement(outlet, { key: location.pathname }) : null)}
-        </motion.div>
-      </AnimatePresence>
+      <motion.div 
+        key={location.pathname}
+        initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={prefersReducedMotion ? { duration: 0.1 } : { duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+        className={`flex-grow flex flex-col w-full min-w-0 min-h-0 relative overflow-x-clip pt-16 ${
+          isFeedRoute ? 'pb-0' : 'pb-24 lg:pb-0'
+        } transition-[padding-left] duration-300 ease-in-out ${
+          isCollapsed ? 'lg:pl-20' : 'lg:pl-64'
+        }`}
+      >
+        {children ? children : (outlet ? React.cloneElement(outlet, { key: location.pathname }) : null)}
+      </motion.div>
       <BottomNav />
-      <QRScanModal />
-      <QRShareModal />
       <QlooAssistPopup />
     </div>
   );

@@ -7,7 +7,7 @@ configValidator.validate();
 
 // CRITICAL SECURITY AUDIT: Enforce Secret Presence
 const WEAK_SECRETS = ['placeholder_secret', 'secret', 'dev_secret', '123456', 'gx_dev_secret_key_998811'];
-const JWT_SECRET = process.env.JWT_SECRET;
+let JWT_SECRET = process.env.JWT_SECRET;
 
 if (!JWT_SECRET || WEAK_SECRETS.includes(JWT_SECRET)) {
     const reason = !JWT_SECRET ? 'NOT DEFINED' : 'WEAK';
@@ -18,6 +18,9 @@ if (!JWT_SECRET || WEAK_SECRETS.includes(JWT_SECRET)) {
         }
     } else {
         logger.warn(`⚠️ SECURITY: JWT_SECRET is ${reason}. Using dev fallback — never use in production!`);
+    }
+    if (!JWT_SECRET) {
+        JWT_SECRET = process.env.SESSION_SECRET || 'w-commerce-degraded-runtime-fallback-secret';
     }
 }
 

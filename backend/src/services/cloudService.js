@@ -1,7 +1,20 @@
-const cloudinary = require('cloudinary').v2;
 const fs = require('fs');
 const logger = require('../utils/logger');
 
+let _cloudinary = null;
+function getCloudinary() {
+    if (!_cloudinary) {
+        _cloudinary = require('cloudinary').v2;
+        if (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET) {
+            _cloudinary.config({
+                cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+                api_key: process.env.CLOUDINARY_API_KEY,
+                api_secret: process.env.CLOUDINARY_API_SECRET
+            });
+        }
+    }
+    return _cloudinary;
+}
 
 /**
  * Cloud Storage Service
@@ -9,14 +22,8 @@ const logger = require('../utils/logger');
  */
 class CloudService {
     constructor() {
-        this.isConfigured = false;
-        if (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET) {
-            cloudinary.config({
-                cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-                api_key: process.env.CLOUDINARY_API_KEY,
-                api_secret: process.env.CLOUDINARY_API_SECRET
-            });
-            this.isConfigured = true;
+        this.isConfigured = Boolean(process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET);
+        if (this.isConfigured) {
             logger.info("☁️ Cloud Service: Connected to Cloudinary");
         } else {
             logger.warn("☁️ Cloud Service: Cloudinary not configured. Using local filesystem.");
@@ -33,9 +40,10 @@ class CloudService {
             try {
                 if (fileData && fileData.buffer) {
                     // Upload to Cloudinary via stream (MemoryStorage)
+                    const cloud = getCloudinary();
                     const streamifier = require('streamifier');
                     return await new Promise((resolve, reject) => {
-                        const uploadStream = cloudinary.uploader.upload_stream(
+                        const uploadStream = cloud.uploader.upload_stream(
                             { folder: "globalx_uploads", resource_type: "auto" },
                             (error, result) => {
                                 if (error) reject(error);
@@ -46,8 +54,9 @@ class CloudService {
                     });
                 } else {
                     // Upload to Cloudinary via file path (DiskStorage)
+                    const cloud = getCloudinary();
                     const localPath = typeof fileData === 'string' ? fileData : fileData.path;
-                    const result = await cloudinary.uploader.upload(localPath, {
+                    const result = await cloud.uploader.upload(localPath, {
                         folder: "globalx_uploads",
                         use_filename: true,
                         unique_filename: true,
@@ -63,23 +72,36 @@ class CloudService {
                 }
             } catch (error) {
                 logger.error("Cloudinary upload failed, falling back to local storage:", error.message);
+                const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
                 if (fileData && fileData.buffer) {
                     const filename = Date.now() + '-' + (fileData.originalname || 'fallback.webp');
-                    const uploadDir = require('path').join(__dirname, '../../storage/uploads');
+                    const uploadDir = isServerless
+                        ? require('path').join(require('os').tmpdir(), 'w-commerce-uploads')
+                        : require('path').join(__dirname, '../../storage/uploads');
                     if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
                     const localPath = require('path').join(uploadDir, filename);
                     fs.writeFileSync(localPath, fileData.buffer);
                     logger.info(`[LOCAL FALLBACK] File stored at /uploads/${filename}`);
                     return `/uploads/${filename}`;
                 } else {
-                    const localPath = typeof fileData === 'string' ? fileData : fileData.path;
-                    const filename = localPath.split(/[\\/]/).pop();
+                    const localPath = typeof fileData === 'string' ? fileData : fileData?.path;
+                    const filename = localPath ? localPath.split(/[\\/]/).pop() : 'placeholder.webp';
                     return `/uploads/${filename}`;
                 }
             }
         } else {
-            // Local Development Fallback
-            const localPath = typeof fileData === 'string' ? fileData : fileData.path;
+            // Local Development / Serverless Fallback
+            const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+            if (fileData && fileData.buffer) {
+                const filename = Date.now() + '-' + (fileData.originalname || 'upload.webp');
+                const uploadDir = isServerless
+                    ? require('path').join(require('os').tmpdir(), 'w-commerce-uploads')
+                    : require('path').join(__dirname, '../../storage/uploads');
+                if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
+                fs.writeFileSync(require('path').join(uploadDir, filename), fileData.buffer);
+                return `/uploads/${filename}`;
+            }
+            const localPath = typeof fileData === 'string' ? fileData : fileData?.path;
             const filename = localPath ? localPath.split(/[\\/]/).pop() : 'placeholder.webp';
             const publicUrl = `/uploads/${filename}`;
             logger.info(`[LOCAL] File stored at ${publicUrl}`);

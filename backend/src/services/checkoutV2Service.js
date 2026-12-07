@@ -24,6 +24,7 @@ const prisma  = require('../utils/prismaClient');
 const logger  = require('../utils/logger');
 const inventoryService = require('./inventoryService');
 const crypto = require('crypto');
+const { findActiveCampaignPromo } = require('../utils/storeCampaignPromoHelper');
 
 // Initialize Stripe (mock or real based on env variables)
 // In a production environment, this should definitely be provided in the env variables
@@ -82,7 +83,38 @@ async function resolvePromoCode({ promoCodeStr, buyerId, sellerIds, subtotalByCo
     const promo = await prisma.promoCode.findUnique({ where: { code: promoCodeStr.toUpperCase() } });
     const now = new Date();
 
-    if (!promo || !promo.isActive || promo.startsAt > now || (promo.expiresAt && promo.expiresAt < now)) {
+    if (!promo) {
+        const productIds = (items || []).map((i) => i.productId).filter(Boolean);
+        const campaignMatch = await findActiveCampaignPromo({
+            code: promoCodeStr,
+            sellerIds: Array.from(sellerIds || []),
+            productIds,
+        });
+        if (campaignMatch?.error) {
+            return { discount: 0, appliedPromo: null, error: campaignMatch.error };
+        }
+        if (campaignMatch?.promo) {
+            const cp = campaignMatch.promo;
+            const targetSubtotal = cp.sellerId && subtotalByCode?.[cp.sellerId]
+                ? subtotalByCode[cp.sellerId]
+                : (typeof subtotalByCode === 'number'
+                    ? subtotalByCode
+                    : Object.values(subtotalByCode || {}).reduce((a, b) => a + b, 0));
+            const campaignDiscount = cp.discountType === 'FREE_DELIVERY'
+                ? 0
+                : cp.discountType === 'PERCENTAGE'
+                    ? targetSubtotal * (Number(cp.discountValue) / 100)
+                    : Math.min(Number(cp.discountValue), targetSubtotal);
+            return {
+                discount: Math.round(campaignDiscount * 100) / 100,
+                appliedPromo: cp,
+                freeDelivery: cp.discountType === 'FREE_DELIVERY'
+            };
+        }
+        return { discount: 0, appliedPromo: null, error: 'Promo code is invalid or expired.' };
+    }
+
+    if (!promo.isActive || promo.startsAt > now || (promo.expiresAt && promo.expiresAt < now)) {
         return { discount: 0, appliedPromo: null, error: 'Promo code is invalid or expired.' };
     }
 
@@ -311,7 +343,7 @@ exports.processCheckoutV2 = async ({
     const sellerIdSet = new Set(sellerArr.map(s => s.sellerId));
 
     const allItems = sellerArr.flatMap(s => s.items);
-    const { discount: promoDiscount, appliedPromo, error: promoError } = await resolvePromoCode({
+    const { discount: promoDiscount, appliedPromo, freeDelivery, error: promoError } = await resolvePromoCode({
         promoCodeStr,
         buyerId,
         sellerIds: sellerIdSet,
@@ -326,7 +358,7 @@ exports.processCheckoutV2 = async ({
 
     // ── 5. MarketplaceOrder totals ─────────────────────────────────────────
     const marketplaceSubtotal    = sellerArr.reduce((s, o) => s + o.subtotal,  0);
-    const marketplaceShipping    = sellerArr.reduce((s, o) => s + o.shippingCost, 0);
+    const marketplaceShipping    = freeDelivery ? 0 : sellerArr.reduce((s, o) => s + o.shippingCost, 0);
     const marketplaceGrandTotal  = Math.round(
         (marketplaceSubtotal + marketplaceShipping - promoDiscount) * 100
     ) / 100;
@@ -368,7 +400,7 @@ exports.processCheckoutV2 = async ({
                 discountTotal:    promoDiscount,
                 grandTotal:       marketplaceGrandTotal,
                 currency:         'NGN',
-                promoCodeId:      appliedPromo?.id ?? null,
+                promoCodeId:      appliedPromo && !appliedPromo.isCampaignPromo ? appliedPromo.id : null,
                 promoDiscount,
                 shippingAddressId: resolvedAddress?.id ?? null,
                 shippingSnapshot,
@@ -430,8 +462,8 @@ exports.processCheckoutV2 = async ({
             }
         }
 
-        // 7D. Record promo usage
-        if (appliedPromo) {
+        // 7D. Record promo usage (for table PromoCode entries; campaign promos live on store portfolioConfig)
+        if (appliedPromo && !appliedPromo.isCampaignPromo) {
             await tx.promoCodeUsage.create({
                 data: {
                     promoCodeId:     appliedPromo.id,

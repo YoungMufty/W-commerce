@@ -110,7 +110,7 @@ const QlooAssistPopup = () => {
 
   const askPayAI = () => {
     setOpen(false);
-    navigate(`/payai?action=sourcing&q=${encodeURIComponent(activeQuery)}`);
+    onClose();
   };
 
   const DomainIcon = data?.domain === 'material' ? Wrench : Salad;
@@ -164,9 +164,7 @@ const QlooAssistPopup = () => {
             {error && !loading && (
               <div className="text-sm space-y-3">
                 <p className="text-[var(--text-muted)]">I couldn't reach my sourcing brain just now, but PayAI can still hunt this down for you.</p>
-                <button type="button" onClick={askPayAI} className="neu-button-primary px-4 py-2 rounded-xl text-sm font-bold inline-flex items-center gap-2">
-                  <Sparkles size={14} /> Ask PayAI
-                </button>
+                
               </div>
             )}
 
@@ -267,9 +265,7 @@ const QlooAssistPopup = () => {
           {/* Footer */}
           {!loading && (
             <div className="p-3 border-t border-[var(--border-color)] flex items-center gap-2">
-              <button type="button" onClick={askPayAI} className="flex-1 neu-button-primary px-4 py-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2">
-                <Sparkles size={14} /> Let PayAI source it
-              </button>
+              
               <button type="button" onClick={() => close(true)} className="px-3 py-2.5 rounded-xl text-xs font-bold text-[var(--text-muted)] hover:bg-[var(--bg-tertiary,rgba(127,127,127,0.12))]">
                 No thanks
               </button>

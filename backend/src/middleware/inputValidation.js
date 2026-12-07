@@ -192,9 +192,9 @@ const schemas = {
         reason: z.string().max(200).optional()
     }),
 
-    // UUID parameter
+    // Parameter ID validation
     uuidParam: z.object({
-        id: z.string().uuid('Invalid ID format')
+        id: z.string().min(1, 'Invalid ID format')
     })
 };
 const validate = (schemaName, source = 'body') => {

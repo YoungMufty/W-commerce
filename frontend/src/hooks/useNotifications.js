@@ -120,8 +120,8 @@ export const useNotifications = () => {
             const body = notif.message || notif.body || 'You have a new update.';
             const desktopNotif = new Notification(title, {
               body,
-              icon: '/favicon.svg',
-              badge: '/favicon.svg',
+              icon: '/openslug-app-icon.png',
+              badge: '/openslug-app-icon.png',
               tag: notif.id || `notif-${Date.now()}`
             });
             desktopNotif.onclick = () => {

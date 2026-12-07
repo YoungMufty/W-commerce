@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import StoreBannerEngine from '../../storefront/StoreBannerEngine';
 import LayoutEngine from '../../storefront/LayoutEngine';
 import UnifiedPortfolio, { generateBannerStyle } from '../../../pages/portfolios/UnifiedPortfolio';
-import { Settings, Image as ImageIcon, LayoutTemplate, MessageSquare, Star, Plus, X, Trash2, Check, MapPin, Sparkles, ShoppingBag, Clock, Tag, ShieldCheck, RefreshCw, Truck } from 'lucide-react';
+import { Settings, Image as ImageIcon, LayoutTemplate, MessageSquare, Star, Plus, X, Trash2, Check, MapPin, Sparkles, ShoppingBag, Clock, Tag, ShieldCheck, RefreshCw, Truck, Upload, User } from 'lucide-react';
 import { apiClient as axios } from '@/utils/apiClient';
 import { NIGERIA_LOCATIONS } from '../../../utils/nigeriaLocations';
 import toast from 'react-hot-toast';
@@ -12,6 +12,8 @@ import { PLACEHOLDER_AVATAR, PLACEHOLDER_BANNER } from '@/constants/placeholders
 import { categories } from '../../../config/bannerStyles';
 import { layoutLibrary } from '../../../config/layoutLibrary';
 import FreeBannerPickerModal from '../FreeBannerPickerModal';
+import FreeLogoPickerModal from '../FreeLogoPickerModal';
+import { useQRStore } from '../../../store/qrStore';
 
 const FONTS = [
   'Inter', 'Playfair Display', 'Syne', 'Montserrat', 'Poppins', 'Lato', 'Roboto', 'Oswald',
@@ -21,6 +23,93 @@ const FONTS = [
   'Righteous', 'Permanent Marker', 'Amatic SC', 'Caveat', 'Pacifico', 'Dancing Script',
   'Satisfy', 'Courgette', 'Great Vibes', 'Zilla Slab', 'Arvo', 'Rokkitt', 'Crete Round',
   'Cormorant Garamond', 'EB Garamond', 'Crimson Text', 'Libre Baskerville', 'Abril Fatface', 'Comfortaa'
+];
+
+const SAMPLE_PRODUCTS = [
+  {
+    id: 'sample-p1',
+    title: 'Fresh Eggs Pack of 12',
+    price: 4200,
+    coverUrl: 'https://images.unsplash.com/photo-1582722872445-44dc5f7e3c8f?w=800&auto=format&fit=crop&q=80',
+    imageUrl: 'https://images.unsplash.com/photo-1582722872445-44dc5f7e3c8f?w=800&auto=format&fit=crop&q=80',
+    images: [{ url: 'https://images.unsplash.com/photo-1582722872445-44dc5f7e3c8f?w=800&auto=format&fit=crop&q=80' }],
+    description: 'Farm-fresh organic brown eggs, carefully packed and delivered fresh daily.',
+    stockQuantity: 24,
+    soldCount: 140,
+    averageRating: 4.9,
+    category: 'Groceries',
+    aspectRatio: 'aspect-[4/5]'
+  },
+  {
+    id: 'sample-p2',
+    title: 'Gymshark Essential Collection',
+    price: 3200,
+    coverUrl: 'https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f?w=800&auto=format&fit=crop&q=80',
+    imageUrl: 'https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f?w=800&auto=format&fit=crop&q=80',
+    images: [{ url: 'https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f?w=800&auto=format&fit=crop&q=80' }],
+    description: 'Classic edition with vintage styling and high-grade optical precision.',
+    stockQuantity: 10,
+    soldCount: 95,
+    averageRating: 4.8,
+    category: 'Lifestyle',
+    aspectRatio: 'aspect-[4/3]'
+  },
+  {
+    id: 'sample-p3',
+    title: 'Smoked Catfish',
+    price: 1800,
+    coverUrl: 'https://images.unsplash.com/photo-1541696432-82c6da8ce7bf?w=800&auto=format&fit=crop&q=80',
+    imageUrl: 'https://images.unsplash.com/photo-1541696432-82c6da8ce7bf?w=800&auto=format&fit=crop&q=80',
+    images: [{ url: 'https://images.unsplash.com/photo-1541696432-82c6da8ce7bf?w=800&auto=format&fit=crop&q=80' }],
+    description: 'Artisanal oven-smoked catfish seasoned with traditional herbs and spices.',
+    stockQuantity: 30,
+    soldCount: 210,
+    averageRating: 5.0,
+    category: 'Food',
+    aspectRatio: 'aspect-[1/1]'
+  },
+  {
+    id: 'sample-p4',
+    title: 'Original Crunch Meal',
+    price: 6500,
+    coverUrl: 'https://images.unsplash.com/photo-1562967914-608f82629710?w=800&auto=format&fit=crop&q=80',
+    imageUrl: 'https://images.unsplash.com/photo-1562967914-608f82629710?w=800&auto=format&fit=crop&q=80',
+    images: [{ url: 'https://images.unsplash.com/photo-1562967914-608f82629710?w=800&auto=format&fit=crop&q=80' }],
+    description: 'Crispy golden tenders served with signature garlic tartar dipping sauce.',
+    stockQuantity: 15,
+    soldCount: 88,
+    averageRating: 4.9,
+    category: 'Food',
+    aspectRatio: 'aspect-[3/4]'
+  },
+  {
+    id: 'sample-p5',
+    title: 'Urban Explorer High-Tops',
+    price: 38000,
+    coverUrl: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=800&auto=format&fit=crop&q=80',
+    imageUrl: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=800&auto=format&fit=crop&q=80',
+    images: [{ url: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=800&auto=format&fit=crop&q=80' }],
+    description: 'Cushioned ergonomic soles engineered for urban commuting and athletic agility.',
+    stockQuantity: 25,
+    soldCount: 115,
+    averageRating: 4.7,
+    category: 'Footwear',
+    aspectRatio: 'aspect-[4/5]'
+  },
+  {
+    id: 'sample-p6',
+    title: 'Aura Studio Headphones',
+    price: 45000,
+    coverUrl: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80',
+    imageUrl: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80',
+    images: [{ url: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80' }],
+    description: 'High-fidelity audio with active noise cancellation and memory-foam cushions.',
+    stockQuantity: 18,
+    soldCount: 63,
+    averageRating: 4.9,
+    category: 'Electronics',
+    aspectRatio: 'aspect-[1/1]'
+  }
 ];
 
 const DesignStudio = () => {
@@ -45,13 +134,14 @@ const DesignStudio = () => {
     secondaryColor: '#f8fafc',
     font: 'Inter',
     layout: 'Classic',
+    productLayout: 'editorial-masonry',
     cardStyle: 'Clean',
-    gridLayout: '3-col grid',
+    gridLayout: '2-col masonry',
     showPrice: true,
     showRating: true,
     showAddToCart: true,
     showSold: true,
-    productCount: 3,
+    productCount: 4,
     productModalStyle: 'Classic'
   });
 
@@ -72,6 +162,7 @@ const DesignStudio = () => {
   const [isLayoutModalOpen, setIsLayoutModalOpen] = useState(false);
   const [isBannerLayoutModalOpen, setIsBannerLayoutModalOpen] = useState(false);
   const [isFreeBannerModalOpen, setIsFreeBannerModalOpen] = useState(false);
+  const [isFreeLogoModalOpen, setIsFreeLogoModalOpen] = useState(false);
   const [recentColors, setRecentColors] = useState(null);
 
   const [reviewsConfig, setReviewsConfig] = useState({
@@ -87,12 +178,27 @@ const DesignStudio = () => {
     returnPolicy: 'Items can be returned within 14 days of receipt.'
   });
 
+  const [welcomeConfig, setWelcomeConfig] = useState({
+    enabled: true,
+    title: "WELCOME TO MARIA JOHNSON'S PERSONAL CHEF SERVICE",
+    description: "I specialize in crafting personalized culinary experiences right in your home. Whether you're looking to elevate your daily meals, host an intimate dinner party, or enjoy a stress-free holiday feast, I'm here to bring delicious, restaurant-quality dishes directly to your table. My passion is creating customized menus that cater to your taste, dietary preferences, and lifestyle.",
+    imageUrl: "https://images.unsplash.com/photo-1577219491135-ce391730fb2c?auto=format&fit=crop&w=600&q=80",
+    buttonText: "Contact",
+    buttonAction: "whatsapp", // 'whatsapp' | 'scroll' | 'custom'
+    buttonCustomUrl: "",
+    showcaseProductCount: 4, // 2 or 4 products (as requested by user)
+    showcaseTag: "Services",
+    showcaseTitle: "CULINARY SERVICES TAILORED TO YOUR NEEDS",
+    showcaseStyle: "arched" // 'arched' (Roman arch dome) | 'circle' (Circular Orb) | 'cathedral' (Gothic Arch)
+  });
+
   const [activeMainTab, setActiveMainTab] = useState('Store'); 
   const [activeTab, setActiveTab] = useState('Geometric');
   const [showModal, setShowModal] = useState(false);
   const [products, setProducts] = useState([]);
   const [isSaving, setIsSaving] = useState(false);
   const [viewMode, setViewMode] = useState('settings'); // 'settings' or 'preview'
+  const openGraphicFlyer = useQRStore(state => state.openGraphicFlyer);
 
   useEffect(() => {
     const fetchProducts = async () => {
@@ -111,6 +217,13 @@ const DesignStudio = () => {
         const res = await axios.get('/api/v1/stores/profile', { withCredentials: true });
         if (res.data.success && res.data.data) {
           const storeData = res.data.data;
+          setStore(prev => ({
+            ...prev,
+            storeName: storeData.storeName || prev.storeName,
+            slug: storeData.slug || prev.slug,
+            logoUrl: storeData.logoUrl || prev.logoUrl,
+            bannerUrl: storeData.bannerUrl || prev.bannerUrl
+          }));
           if (storeData.portfolioConfig) {
              const parsed = JSON.parse(storeData.portfolioConfig);
              setTemplate(prev => ({ ...prev, ...parsed }));
@@ -118,6 +231,7 @@ const DesignStudio = () => {
              if (parsed.promoConfig) setPromo(prev => ({ ...prev, ...parsed.promoConfig }));
              if (parsed.reviewsConfig) setReviewsConfig(prev => ({ ...prev, ...parsed.reviewsConfig }));
              if (parsed.aboutConfig) setAboutConfig(prev => ({ ...prev, ...parsed.aboutConfig }));
+             if (parsed.welcomeConfig) setWelcomeConfig(prev => ({ ...prev, ...parsed.welcomeConfig }));
           }
         }
       } catch (err) {
@@ -129,13 +243,47 @@ const DesignStudio = () => {
     fetchStoreConfig();
   }, []);
 
-  const handleUpdate = (key, value) => setTemplate(prev => ({ ...prev, [key]: value }));
-  const handleStoreUpdate = (key, value) => setStore(prev => ({ ...prev, [key]: value }));
+  const handleUpdate = (key, value) => {
+    setTemplate(prev => ({ ...prev, [key]: value }));
+    if (key === 'bgImage') {
+      setStore(prev => ({ ...prev, bannerUrl: value }));
+    }
+    if (key === 'primaryColor') {
+      setStore(prev => ({ ...prev, primaryColor: value }));
+    }
+    if (key === 'secondaryColor') {
+      setStore(prev => ({ ...prev, secondaryColor: value }));
+    }
+    if (key === 'logoUrl') {
+      setStore(prev => ({ ...prev, logoUrl: value }));
+    }
+  };
+
+  const handleStoreUpdate = (key, value) => {
+    setStore(prev => ({ ...prev, [key]: value }));
+    if (key === 'bannerUrl') {
+      setTemplate(prev => ({ ...prev, bgImage: value }));
+    }
+    if (key === 'primaryColor') {
+      setTemplate(prev => ({ ...prev, primaryColor: value }));
+    }
+    if (key === 'secondaryColor') {
+      setTemplate(prev => ({ ...prev, secondaryColor: value }));
+    }
+    if (key === 'font') {
+      setTemplate(prev => ({ ...prev, fontFamily: value }));
+    }
+    if (key === 'logoUrl') {
+      setTemplate(prev => ({ ...prev, logoUrl: value }));
+    }
+  };
+
   const handleStoreBrandConfigUpdate = (key, value) => setStore(prev => ({
     ...prev,
     brandConfig: { ...(prev.brandConfig || {}), [key]: value }
   }));
   const handlePromoUpdate = (key, value) => setPromo(prev => ({ ...prev, [key]: value }));
+  const handleWelcomeUpdate = (key, value) => setWelcomeConfig(prev => ({ ...prev, [key]: value }));
 
   const [timeLeft, setTimeLeft] = useState({ hours: 23, minutes: 59, seconds: 59 });
   useEffect(() => {
@@ -157,33 +305,61 @@ const DesignStudio = () => {
     return () => clearInterval(timer);
   }, [promo.countdownEndDate]);
 
-  const displayProducts = products.length > 0 ? products.slice(0, store.productCount) : Array(parseInt(store.productCount)).fill({ id: 'dummy' });
+  const displayProducts = products.length > 0 
+    ? products.slice(0, parseInt(store.productCount) || 3) 
+    : SAMPLE_PRODUCTS.slice(0, parseInt(store.productCount) || 3);
 
   const previewBrandConfig = {
     ...template,
-    storeConfig: store,
+    style: template.style || 'Default',
+    bannerMode: template.style === 'full' || template.style === 'clean' || template.bgImage?.includes('/banners/graphic/') ? 'full' : 'split',
+    logoMarginTop: Math.max(-16, Math.min(16, template.logoMarginTop || 0)),
+    logoMarginBottom: Math.max(-16, Math.min(16, template.logoMarginBottom || 0)),
+    logoMarginLeft: Math.max(-16, Math.min(16, template.logoMarginLeft || 0)),
+    logoMarginRight: Math.max(-16, Math.min(16, template.logoMarginRight || 0)),
+    fontFamily: store.font || template.fontFamily || 'Inter',
+    primaryColor: store.primaryColor || template.primaryColor || '#0f172a',
+    secondaryColor: store.secondaryColor || template.secondaryColor || '#f8fafc',
+    productLayout: store.productLayout || 'editorial-masonry',
+    storeConfig: {
+      ...store,
+      font: store.font || template.fontFamily || 'Inter',
+      primaryColor: store.primaryColor || template.primaryColor || '#0f172a',
+      secondaryColor: store.secondaryColor || template.secondaryColor || '#f8fafc',
+      productLayout: store.productLayout || 'editorial-masonry'
+    },
     promoConfig: promo,
     reviewsConfig,
-    aboutConfig
+    aboutConfig,
+    welcomeConfig
   };
 
   const previewStore = {
     id: 'preview-1',
     sellerId: 'preview-seller-1',
-    storeName: store.storeName,
-    logoUrl: store.logoUrl || PLACEHOLDER_AVATAR,
-    bannerUrl: store.bannerUrl || PLACEHOLDER_BANNER,
-    country: 'USA',
+    storeName: store.storeName || 'My Premium Store',
+    tagline: store.tagline || template.subtitle || 'Curated products for a better life',
+    description: store.tagline || template.subtitle || 'Curated products for a better life',
+    logoUrl: store.logoUrl || template.logoUrl || PLACEHOLDER_AVATAR,
+    bannerUrl: template.bgImage || store.bannerUrl || PLACEHOLDER_BANNER,
+    primaryColor: store.primaryColor || template.primaryColor || '#0f172a',
+    secondaryColor: store.secondaryColor || template.secondaryColor || '#f8fafc',
+    country: store.country || 'Nigeria',
+    banningRate: store.banningRate ?? 0,
+    averageRating: 4.9,
+    totalReviews: 120,
     createdAt: new Date().toISOString(),
     seller: {
-      name: 'Your Name',
-      avatar: PLACEHOLDER_AVATAR,
-      verified: true
+      id: 'preview-seller-1',
+      name: store.storeName || 'Your Name',
+      fullName: store.storeName || 'Your Name',
+      avatar: store.logoUrl || template.logoUrl || PLACEHOLDER_AVATAR,
+      isVerified: true
     },
     metrics: {
       followers: 1250,
       likes: 8500,
-      products: products.length,
+      products: displayProducts.length,
       rating: 4.9,
       reviews: 120
     },
@@ -218,7 +394,33 @@ const DesignStudio = () => {
             <h2 className="text-2xl font-bold tracking-tight text-slate-800 dark:text-white">Design Studio</h2>
             <p className="text-sm text-slate-500 dark:text-gray-400 mt-1">Configure your storefront</p>
           </div>
-          <div className="flex gap-3">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                const storeSlug = store?.slug || '';
+                const storeUrl = storeSlug 
+                  ? `${window.location.origin}/store/${storeSlug}` 
+                  : window.location.href;
+                const activeProducts = (products && products.length > 0) ? products : SAMPLE_PRODUCTS;
+                openGraphicFlyer({
+                  storeName: store?.storeName || 'My Store',
+                  tagline: store?.tagline || template?.subtitle || 'Shop Smart. Live Better.',
+                  slug: storeSlug,
+                  storeUrl: storeUrl,
+                  logoUrl: store?.logoUrl || '',
+                  bannerUrl: template?.bgImage || store?.bannerUrl || '',
+                  products: activeProducts,
+                  announcementText: promo?.announcementText || '',
+                  voucherCode: promo?.voucherCode || ''
+                });
+              }}
+              className="px-4 py-2.5 bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 hover:opacity-95 text-white font-bold rounded-xl transition-all duration-300 shadow-md flex items-center gap-2 text-sm"
+              title="Generate shareable promotional graphic flyer"
+            >
+              <Sparkles size={16} />
+              <span>Promo Flyer Card</span>
+            </button>
             <button 
               onClick={async () => {
                 if (!window.confirm('Are you sure you want to clear all designs and return to the default store style?')) return;
@@ -242,7 +444,7 @@ const DesignStudio = () => {
               onClick={async () => {
                 setIsSaving(true);
                 try {
-                  const payload = { ...template, storeConfig: store, promoConfig: promo, reviewsConfig, aboutConfig };
+                  const payload = { ...template, storeConfig: store, promoConfig: promo, reviewsConfig, aboutConfig, welcomeConfig };
                   await axios.put('/api/v1/stores/layout', payload, { withCredentials: true });
                 toast.success('Design saved successfully!');
               } catch (err) {
@@ -263,11 +465,18 @@ const DesignStudio = () => {
           
           {/* Main Tabs */}
           <div className="flex flex-wrap bg-slate-100 dark:bg-white/5 p-1 rounded-xl gap-1">
-            {['Store', 'Banner', 'Products', 'Promos', 'Anim', 'Reviews', 'About'].map(tab => (
+            {['Store', 'Banner', 'Welcome & Showcase', 'Products', 'Promos', 'Anim', 'Reviews', 'About'].map(tab => (
               <button
                 key={tab}
                 onClick={() => setActiveMainTab(tab)}
-                className={`flex-1 py-1.5 px-1 text-xs font-bold rounded-lg transition-all ${activeMainTab === tab || (activeMainTab === 'Promotions' && tab === 'Promos') || (activeMainTab === 'Animations' && tab === 'Anim') ? 'bg-white dark:bg-[#0a0a0a] shadow-sm text-slate-800 dark:text-white' : 'text-slate-500 dark:text-gray-400 hover:text-slate-700 dark:hover:text-gray-200'}`}
+                className={`flex-1 py-1.5 px-1.5 text-xs font-bold rounded-lg transition-all ${
+                  activeMainTab === tab || 
+                  (activeMainTab === 'Promotions' && tab === 'Promos') || 
+                  (activeMainTab === 'Animations' && tab === 'Anim') ||
+                  (activeMainTab === 'Welcome' && tab === 'Welcome & Showcase')
+                    ? 'bg-white dark:bg-[#0a0a0a] shadow-sm text-slate-800 dark:text-white' 
+                    : 'text-slate-500 dark:text-gray-400 hover:text-slate-700 dark:hover:text-gray-200'
+                }`}
               >
                 {tab}
               </button>
@@ -285,6 +494,48 @@ const DesignStudio = () => {
                 <div className="space-y-2">
                   <label className="text-xs font-semibold text-slate-600 dark:text-gray-300">Tagline</label>
                   <input type="text" value={store.tagline} onChange={(e) => handleStoreUpdate('tagline', e.target.value)} className="w-full px-3 py-2 bg-slate-100 dark:bg-white/5 border-none rounded-lg text-sm text-slate-900 dark:text-white" />
+                </div>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-slate-600 dark:text-gray-300">Store Logo</label>
+                    <button
+                      type="button"
+                      onClick={() => setIsFreeLogoModalOpen(true)}
+                      className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-black flex items-center gap-1.5 cursor-pointer shadow-xs transition-all hover:scale-102"
+                    >
+                      <Sparkles size={13} />
+                      <span>Browse 500+ Logos</span>
+                    </button>
+                  </div>
+                  <div className="flex gap-3 items-center">
+                    <div 
+                      onClick={() => setIsFreeLogoModalOpen(true)}
+                      className="w-12 h-12 rounded-xl bg-slate-200 dark:bg-white/10 overflow-hidden flex items-center justify-center shrink-0 border border-slate-300 dark:border-white/20 shadow-sm cursor-pointer hover:ring-2 ring-emerald-500 transition-all p-0.5"
+                      title="Click to choose a logo"
+                    >
+                      {store.logoUrl ? (
+                        <img src={store.logoUrl} alt="Store Logo" className="w-full h-full object-contain" />
+                      ) : (
+                        <span className="font-bold text-slate-600 dark:text-gray-300 text-base">{store.storeName?.charAt(0) || 'S'}</span>
+                      )}
+                    </div>
+                    <div className="flex-1 space-y-1">
+                      <input 
+                        type="text" 
+                        value={store.logoUrl || ''} 
+                        onChange={(e) => handleStoreUpdate('logoUrl', e.target.value)} 
+                        placeholder="https://example.com/logo.png"
+                        className="w-full px-3 py-2 bg-slate-100 dark:bg-white/5 border-none rounded-lg text-sm text-slate-900 dark:text-white" 
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setIsFreeLogoModalOpen(true)}
+                        className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold hover:underline cursor-pointer flex items-center gap-1"
+                      >
+                        <span>🎨 Pick from 50 unique logos for {store.category || 'your category'}</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
               <div className="space-y-4">
@@ -401,23 +652,105 @@ const DesignStudio = () => {
               </div>
               
               <div className="space-y-4">
-                <h3 className="text-sm font-bold text-slate-800 dark:text-white uppercase tracking-wider">Logo Positioning</h3>
-                <div className="grid grid-cols-2 gap-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-slate-800 dark:text-white uppercase tracking-wider">Logo Positioning & Margins</h3>
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-gray-400">Safe Bounds (-16px to +16px)</span>
+                </div>
+
+                {/* Alignment Presets */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {[
+                    { id: 'center', label: 'Center', margins: { logoMarginTop: 0, logoMarginBottom: 0, logoMarginLeft: 0, logoMarginRight: 0 } },
+                    { id: 'left', label: 'Left', margins: { logoMarginTop: 0, logoMarginBottom: 0, logoMarginLeft: -16, logoMarginRight: 0 } },
+                    { id: 'right', label: 'Right', margins: { logoMarginTop: 0, logoMarginBottom: 0, logoMarginLeft: 0, logoMarginRight: -16 } },
+                    { id: 'overlap', label: 'Overlap Bottom', margins: { logoMarginTop: 16, logoMarginBottom: -16, logoMarginLeft: 0, logoMarginRight: 0 } }
+                  ].map((preset) => {
+                    const isActive = 
+                      (template.logoMarginTop || 0) === preset.margins.logoMarginTop &&
+                      (template.logoMarginBottom || 0) === preset.margins.logoMarginBottom &&
+                      (template.logoMarginLeft || 0) === preset.margins.logoMarginLeft &&
+                      (template.logoMarginRight || 0) === preset.margins.logoMarginRight;
+
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          Object.entries(preset.margins).forEach(([k, v]) => handleUpdate(k, v));
+                        }}
+                        className={`px-3 py-2 text-xs font-bold rounded-xl border transition-all text-center cursor-pointer ${
+                          isActive 
+                            ? 'bg-blue-600 text-white border-blue-600 shadow-sm shadow-blue-500/20' 
+                            : 'bg-white dark:bg-[#0a0a0a] border-slate-200 dark:border-white/10 text-slate-700 dark:text-gray-200 hover:border-blue-400'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Fine Tuning Sliders Clamped (-16px to +16px) */}
+                <div className="grid grid-cols-2 gap-4 pt-1">
                   <div className="space-y-1">
-                    <label className="text-xs font-semibold text-slate-600 dark:text-gray-300">Margin Top: {template.logoMarginTop || 0}px</label>
-                    <input type="range" min="-100" max="100" value={template.logoMarginTop || 0} onChange={(e) => handleUpdate('logoMarginTop', parseInt(e.target.value))} className="w-full" />
+                    <div className="flex justify-between text-xs font-semibold text-slate-600 dark:text-gray-300">
+                      <span>Margin Top</span>
+                      <span className="font-mono text-blue-600 dark:text-blue-400">{Math.max(-16, Math.min(16, template.logoMarginTop || 0))}px</span>
+                    </div>
+                    <input 
+                      type="range" 
+                      min="-16" 
+                      max="16" 
+                      step="2" 
+                      value={Math.max(-16, Math.min(16, template.logoMarginTop || 0))} 
+                      onChange={(e) => handleUpdate('logoMarginTop', Math.max(-16, Math.min(16, parseInt(e.target.value, 10) || 0)))} 
+                      className="w-full accent-blue-600" 
+                    />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-xs font-semibold text-slate-600 dark:text-gray-300">Margin Bottom: {template.logoMarginBottom || 0}px</label>
-                    <input type="range" min="-100" max="100" value={template.logoMarginBottom || 0} onChange={(e) => handleUpdate('logoMarginBottom', parseInt(e.target.value))} className="w-full" />
+                    <div className="flex justify-between text-xs font-semibold text-slate-600 dark:text-gray-300">
+                      <span>Margin Bottom</span>
+                      <span className="font-mono text-blue-600 dark:text-blue-400">{Math.max(-16, Math.min(16, template.logoMarginBottom || 0))}px</span>
+                    </div>
+                    <input 
+                      type="range" 
+                      min="-16" 
+                      max="16" 
+                      step="2" 
+                      value={Math.max(-16, Math.min(16, template.logoMarginBottom || 0))} 
+                      onChange={(e) => handleUpdate('logoMarginBottom', Math.max(-16, Math.min(16, parseInt(e.target.value, 10) || 0)))} 
+                      className="w-full accent-blue-600" 
+                    />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-xs font-semibold text-slate-600 dark:text-gray-300">Margin Left: {template.logoMarginLeft || 0}px</label>
-                    <input type="range" min="-100" max="100" value={template.logoMarginLeft || 0} onChange={(e) => handleUpdate('logoMarginLeft', parseInt(e.target.value))} className="w-full" />
+                    <div className="flex justify-between text-xs font-semibold text-slate-600 dark:text-gray-300">
+                      <span>Margin Left</span>
+                      <span className="font-mono text-blue-600 dark:text-blue-400">{Math.max(-16, Math.min(16, template.logoMarginLeft || 0))}px</span>
+                    </div>
+                    <input 
+                      type="range" 
+                      min="-16" 
+                      max="16" 
+                      step="2" 
+                      value={Math.max(-16, Math.min(16, template.logoMarginLeft || 0))} 
+                      onChange={(e) => handleUpdate('logoMarginLeft', Math.max(-16, Math.min(16, parseInt(e.target.value, 10) || 0)))} 
+                      className="w-full accent-blue-600" 
+                    />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-xs font-semibold text-slate-600 dark:text-gray-300">Margin Right: {template.logoMarginRight || 0}px</label>
-                    <input type="range" min="-100" max="100" value={template.logoMarginRight || 0} onChange={(e) => handleUpdate('logoMarginRight', parseInt(e.target.value))} className="w-full" />
+                    <div className="flex justify-between text-xs font-semibold text-slate-600 dark:text-gray-300">
+                      <span>Margin Right</span>
+                      <span className="font-mono text-blue-600 dark:text-blue-400">{Math.max(-16, Math.min(16, template.logoMarginRight || 0))}px</span>
+                    </div>
+                    <input 
+                      type="range" 
+                      min="-16" 
+                      max="16" 
+                      step="2" 
+                      value={Math.max(-16, Math.min(16, template.logoMarginRight || 0))} 
+                      onChange={(e) => handleUpdate('logoMarginRight', Math.max(-16, Math.min(16, parseInt(e.target.value, 10) || 0)))} 
+                      className="w-full accent-blue-600" 
+                    />
                   </div>
                 </div>
               </div>
@@ -436,6 +769,334 @@ const DesignStudio = () => {
                   </div>
                 </button>
               </div>
+            </motion.div>
+          )}
+
+          {activeMainTab === 'Welcome & Showcase' && (
+            <motion.div initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} className="space-y-6">
+              {/* Section Header Card */}
+              <div className="bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-transparent p-4 rounded-xl border border-amber-500/20">
+                <div className="flex items-center gap-2 mb-1">
+                  <Sparkles size={16} className="text-amber-500" />
+                  <h3 className="text-sm font-bold text-slate-800 dark:text-white uppercase tracking-wider">
+                    Welcome & Products Showcase
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-gray-300">
+                  Configure your personal narrative, creator photo, and show your first 2 or 4 products in circular or arched frames with details beneath.
+                </p>
+              </div>
+
+              {/* Master Enable/Disable Toggle */}
+              <div className="p-4 bg-slate-50 dark:bg-black rounded-xl border border-slate-200 dark:border-white/10 flex items-center justify-between">
+                <div>
+                  <label className="text-sm font-bold text-slate-800 dark:text-white cursor-pointer flex items-center gap-2">
+                    <span>Show Welcome & Showcase Section</span>
+                  </label>
+                  <p className="text-xs text-slate-500 dark:text-gray-400 mt-0.5">
+                    Toggle this section on or off on your storefront
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input 
+                    type="checkbox" 
+                    checked={welcomeConfig.enabled} 
+                    onChange={(e) => handleWelcomeUpdate('enabled', e.target.checked)} 
+                    className="sr-only peer" 
+                  />
+                  <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-white/10 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-emerald-500"></div>
+                </label>
+              </div>
+
+              {welcomeConfig.enabled && (
+                <>
+                  {/* Welcome Headline & Bio */}
+                  <div className="space-y-4 p-4 bg-slate-50 dark:bg-black rounded-xl border border-slate-200 dark:border-white/10">
+                    <h4 className="text-xs font-bold text-slate-800 dark:text-white uppercase tracking-wider">
+                      Welcome Headline & Story
+                    </h4>
+                    
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-600 dark:text-gray-300">Welcome Headline</label>
+                      <input 
+                        type="text" 
+                        value={welcomeConfig.title} 
+                        onChange={(e) => handleWelcomeUpdate('title', e.target.value)} 
+                        placeholder="e.g. WELCOME TO MARIA JOHNSON'S PERSONAL CHEF SERVICE" 
+                        className="w-full px-3 py-2 bg-white dark:bg-[#0a0a0a] border border-slate-200 dark:border-white/10 rounded-lg text-sm text-slate-900 dark:text-white font-medium" 
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-600 dark:text-gray-300">Welcome Bio / Intro Text</label>
+                      <textarea 
+                        rows={4}
+                        value={welcomeConfig.description} 
+                        onChange={(e) => handleWelcomeUpdate('description', e.target.value)} 
+                        placeholder="Describe your craft, background, or personal culinary service..." 
+                        className="w-full px-3 py-2 bg-white dark:bg-[#0a0a0a] border border-slate-200 dark:border-white/10 rounded-lg text-sm text-slate-900 dark:text-white leading-relaxed resize-y" 
+                      />
+                    </div>
+                  </div>
+
+                  {/* Seller Portrait / Image Controls */}
+                  <div className="space-y-4 p-4 bg-slate-50 dark:bg-black rounded-xl border border-slate-200 dark:border-white/10">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs font-bold text-slate-800 dark:text-white uppercase tracking-wider">
+                        Seller Portrait / Featured Image
+                      </h4>
+                      <span className="text-[11px] text-slate-400">Displayed directly below intro text</span>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center">
+                      <div className="relative w-28 h-28 rounded-2xl overflow-hidden border-2 border-slate-200 dark:border-white/20 bg-slate-100 dark:bg-white/5 shrink-0 shadow-sm flex items-center justify-center">
+                        {welcomeConfig.imageUrl ? (
+                          <img 
+                            src={welcomeConfig.imageUrl} 
+                            alt="Seller portrait" 
+                            className="w-full h-full object-cover" 
+                          />
+                        ) : (
+                          <div className="flex flex-col items-center justify-center text-slate-400">
+                            <User size={28} />
+                            <span className="text-[10px] mt-1">No Image</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex-1 w-full space-y-2">
+                        <label className="text-xs font-semibold text-slate-600 dark:text-gray-300">Image URL</label>
+                        <input 
+                          type="text" 
+                          value={welcomeConfig.imageUrl} 
+                          onChange={(e) => handleWelcomeUpdate('imageUrl', e.target.value)} 
+                          placeholder="https://..." 
+                          className="w-full px-3 py-2 bg-white dark:bg-[#0a0a0a] border border-slate-200 dark:border-white/10 rounded-lg text-sm text-slate-900 dark:text-white" 
+                        />
+
+                        {/* File Upload & Remove */}
+                        <div className="flex items-center gap-2 pt-1">
+                          <label className="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 dark:bg-white/10 dark:hover:bg-white/20 text-slate-800 dark:text-white text-xs font-bold rounded-lg cursor-pointer transition flex items-center gap-1.5">
+                            <Upload size={13} />
+                            <span>Upload From Device</span>
+                            <input 
+                              type="file" 
+                              accept="image/*" 
+                              className="hidden" 
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                  const reader = new FileReader();
+                                  reader.onload = (ev) => {
+                                    handleWelcomeUpdate('imageUrl', ev.target.result);
+                                    toast.success('Portrait image loaded!');
+                                  };
+                                  reader.readAsDataURL(file);
+                                }
+                              }} 
+                            />
+                          </label>
+                          {welcomeConfig.imageUrl && (
+                            <button 
+                              type="button" 
+                              onClick={() => handleWelcomeUpdate('imageUrl', '')}
+                              className="text-xs text-red-500 hover:text-red-600 underline font-semibold"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Quick Avatar Presets */}
+                    <div className="space-y-1.5 pt-2 border-t border-slate-200 dark:border-white/10">
+                      <span className="text-[11px] font-bold text-slate-500 dark:text-gray-400 uppercase tracking-wider">
+                        Quick Preset Avatars:
+                      </span>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {[
+                          { label: 'Chef Maria', url: 'https://images.unsplash.com/photo-1577219491135-ce391730fb2c?auto=format&fit=crop&w=600&q=80' },
+                          { label: 'Artisan / Baker', url: 'https://images.unsplash.com/photo-1556911220-e15b29be8c8f?auto=format&fit=crop&w=600&q=80' },
+                          { label: 'Fashion Designer', url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=600&q=80' },
+                          { label: 'Tech Specialist', url: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=600&q=80' }
+                        ].map(preset => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => {
+                              handleWelcomeUpdate('imageUrl', preset.url);
+                              toast.success(`Selected ${preset.label} preset`);
+                            }}
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition text-left truncate ${
+                              welcomeConfig.imageUrl === preset.url
+                                ? 'border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold'
+                                : 'border-slate-200 dark:border-white/10 hover:border-slate-300 text-slate-600 dark:text-gray-300'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Action Button Controls */}
+                  <div className="space-y-4 p-4 bg-slate-50 dark:bg-black rounded-xl border border-slate-200 dark:border-white/10">
+                    <h4 className="text-xs font-bold text-slate-800 dark:text-white uppercase tracking-wider">
+                      Action Button
+                    </h4>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-semibold text-slate-600 dark:text-gray-300">Button Label</label>
+                        <input 
+                          type="text" 
+                          value={welcomeConfig.buttonText} 
+                          onChange={(e) => handleWelcomeUpdate('buttonText', e.target.value)} 
+                          placeholder="e.g. Contact, Order on WhatsApp" 
+                          className="w-full px-3 py-2 bg-white dark:bg-[#0a0a0a] border border-slate-200 dark:border-white/10 rounded-lg text-sm text-slate-900 dark:text-white" 
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-semibold text-slate-600 dark:text-gray-300">Button Click Action</label>
+                        <select 
+                          value={welcomeConfig.buttonAction} 
+                          onChange={(e) => handleWelcomeUpdate('buttonAction', e.target.value)} 
+                          className="w-full px-3 py-2 bg-white dark:bg-[#0a0a0a] border border-slate-200 dark:border-white/10 rounded-lg text-sm text-slate-900 dark:text-white font-medium"
+                        >
+                          <option value="whatsapp">Open WhatsApp Chat</option>
+                          <option value="scroll">Scroll to Products</option>
+                          <option value="custom">Custom Link</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {welcomeConfig.buttonAction === 'custom' && (
+                      <div className="space-y-1.5 pt-2">
+                        <label className="text-xs font-semibold text-slate-600 dark:text-gray-300">Custom Link URL</label>
+                        <input 
+                          type="text" 
+                          value={welcomeConfig.buttonCustomUrl} 
+                          onChange={(e) => handleWelcomeUpdate('buttonCustomUrl', e.target.value)} 
+                          placeholder="https://..." 
+                          className="w-full px-3 py-2 bg-white dark:bg-[#0a0a0a] border border-slate-200 dark:border-white/10 rounded-lg text-sm text-slate-900 dark:text-white" 
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Featured Showcase Products Controls */}
+                  <div className="space-y-4 p-4 bg-slate-50 dark:bg-black rounded-xl border border-slate-200 dark:border-white/10">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs font-bold text-slate-800 dark:text-white uppercase tracking-wider">
+                        Featured Showcase Products
+                      </h4>
+                      <span className="text-[11px] font-bold text-blue-500 bg-blue-50 dark:bg-blue-500/10 px-2 py-0.5 rounded-full">
+                        2 or 4 Products
+                      </span>
+                    </div>
+
+                    {/* Product Count Selector (2 or 4 products) */}
+                    <div className="space-y-2">
+                      <label className="text-xs font-semibold text-slate-600 dark:text-gray-300">
+                        Product Count (Select 2 or 4 items)
+                      </label>
+                      <div className="grid grid-cols-2 gap-3">
+                        <button
+                          type="button"
+                          onClick={() => handleWelcomeUpdate('showcaseProductCount', 2)}
+                          className={`py-3 px-4 rounded-xl border-2 flex flex-col items-center justify-center transition-all cursor-pointer ${
+                            welcomeConfig.showcaseProductCount === 2
+                              ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 font-bold shadow-sm'
+                              : 'border-slate-200 dark:border-white/10 hover:border-slate-300 bg-white dark:bg-[#0a0a0a] text-slate-600 dark:text-gray-300'
+                          }`}
+                        >
+                          <span className="text-base font-black">2 Products</span>
+                          <span className="text-[11px] font-medium opacity-80 mt-0.5">Dual Focus Spotlight</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleWelcomeUpdate('showcaseProductCount', 4)}
+                          className={`py-3 px-4 rounded-xl border-2 flex flex-col items-center justify-center transition-all cursor-pointer ${
+                            welcomeConfig.showcaseProductCount === 4
+                              ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 font-bold shadow-sm'
+                              : 'border-slate-200 dark:border-white/10 hover:border-slate-300 bg-white dark:bg-[#0a0a0a] text-slate-600 dark:text-gray-300'
+                          }`}
+                        >
+                          <span className="text-base font-black">4 Products</span>
+                          <span className="text-[11px] font-medium opacity-80 mt-0.5">4-Item Showcase Grid</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Shape Style Selector */}
+                    <div className="space-y-2">
+                      <label className="text-xs font-semibold text-slate-600 dark:text-gray-300">
+                        Showcase Shape Style
+                      </label>
+                      <div className="grid grid-cols-3 gap-2">
+                        {[
+                          { id: 'arched', label: 'Arched Roman Dome', desc: 'Curved top arch, flat base' },
+                          { id: 'circle', label: 'Circular Orb', desc: 'Pure circular shape' },
+                          { id: 'cathedral', label: 'Cathedral Arch', desc: 'Tall elegant Gothic arch' }
+                        ].map(st => (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => handleWelcomeUpdate('showcaseStyle', st.id)}
+                            className={`p-2.5 rounded-xl border flex flex-col items-center text-center transition ${
+                              welcomeConfig.showcaseStyle === st.id
+                                ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 font-bold'
+                                : 'border-slate-200 dark:border-white/10 hover:border-slate-300 bg-white dark:bg-[#0a0a0a] text-slate-600 dark:text-gray-300'
+                            }`}
+                          >
+                            <div className={`w-8 h-10 mb-1.5 border-2 border-current transition-all ${
+                              st.id === 'arched' ? 'rounded-t-full rounded-b-none' : st.id === 'circle' ? 'rounded-full !h-8' : 'rounded-t-full rounded-b-lg'
+                            }`} />
+                            <span className="text-xs font-bold leading-tight">{st.label}</span>
+                            <span className="text-[10px] opacity-70 mt-0.5 hidden sm:inline">{st.desc}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Section Eyebrow Tag & Title */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-semibold text-slate-600 dark:text-gray-300">Section Eyebrow Tag</label>
+                        <input 
+                          type="text" 
+                          value={welcomeConfig.showcaseTag} 
+                          onChange={(e) => handleWelcomeUpdate('showcaseTag', e.target.value)} 
+                          placeholder="e.g. Services, Featured" 
+                          className="w-full px-3 py-2 bg-white dark:bg-[#0a0a0a] border border-slate-200 dark:border-white/10 rounded-lg text-sm text-slate-900 dark:text-white" 
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-semibold text-slate-600 dark:text-gray-300">Section Title</label>
+                        <input 
+                          type="text" 
+                          value={welcomeConfig.showcaseTitle} 
+                          onChange={(e) => handleWelcomeUpdate('showcaseTitle', e.target.value)} 
+                          placeholder="e.g. CULINARY SERVICES TAILORED TO YOUR NEEDS" 
+                          className="w-full px-3 py-2 bg-white dark:bg-[#0a0a0a] border border-slate-200 dark:border-white/10 rounded-lg text-sm text-slate-900 dark:text-white" 
+                        />
+                      </div>
+                    </div>
+
+                    <div className="text-[11px] text-slate-500 dark:text-gray-400 bg-slate-100 dark:bg-white/5 p-2.5 rounded-lg flex items-start gap-2">
+                      <Sparkles size={14} className="text-amber-500 shrink-0 mt-0.5" />
+                      <span>
+                        The first {welcomeConfig.showcaseProductCount} products from your store will be featured in the selected circular/arched shape with their title, price, description, and order button positioned below the image.
+                      </span>
+                    </div>
+                  </div>
+                </>
+              )}
             </motion.div>
           )}
 
@@ -710,11 +1371,11 @@ const DesignStudio = () => {
           <UnifiedPortfolio 
             store={previewStore}
             brandConfig={previewBrandConfig}
-            handleAddToCart={() => {}}
-            handleFollow={() => {}}
+            handleAddToCart={() => toast.success('Added item to preview cart!')}
+            handleFollow={() => toast.success('Store followed in preview!')}
             isFollowing={false}
             followersCount={previewStore.metrics.followers}
-            tier="ultra"
+            tier={store.tier || 'ultra'}
           />
         </div>
       </main>
@@ -769,7 +1430,7 @@ const DesignStudio = () => {
                         {/* We use scale or zoom to fit the preview nicely */}
                         <LayoutEngine 
                           section={{ type: layout.id, title: layout.title }} 
-                          products={products?.slice(0, 5) || []} 
+                          products={displayProducts.length > 0 ? displayProducts : SAMPLE_PRODUCTS.slice(0, 5)} 
                           animationConfig={template} 
                         />
                       </div>
@@ -892,6 +1553,21 @@ const DesignStudio = () => {
         activeBannerUrl={template.bgImage || ''}
         onSelectBanner={(url) => {
           handleUpdate('bgImage', url);
+          handleStoreUpdate('bannerUrl', url);
+        }}
+      />
+
+      {/* Free Category Store Logo Picker Modal (500+ Logos) */}
+      <FreeLogoPickerModal
+        isOpen={isFreeLogoModalOpen}
+        onClose={() => setIsFreeLogoModalOpen(false)}
+        currentCategory={store.category || 'food'}
+        storeName={store.storeName || 'My Store'}
+        tagline={store.tagline || 'Fresh & Quality'}
+        activeLogoUrl={store.logoUrl || ''}
+        onSelectLogo={(url) => {
+          handleStoreUpdate('logoUrl', url);
+          handleUpdate('logoUrl', url);
         }}
       />
 </div>

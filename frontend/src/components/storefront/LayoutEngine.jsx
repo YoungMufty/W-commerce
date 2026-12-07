@@ -13,6 +13,7 @@ import 'swiper/css/navigation';
 import { celebrate } from '../visual/CelebrationController';
 import { MagneticButton, RippleClick, HoverLiftCard, RevealContent } from '../visual/AnimationLibrary';
 import { PLACEHOLDER_IMAGE } from '@/constants/placeholders';
+import { SmartProductCard } from '../shared/SmartProductCard';
 
 const ActionButton = ({ config, onClick, className = '', style = {}, title, children }) => {
   const styleType = config?.buttonStyle || 'standard';
@@ -252,43 +253,26 @@ const LuxuryBento = ({ section, products, addToCart, animationConfig }) => {
 const EditorialMasonry = ({ section, products, addToCart, animationConfig }) => {
   if (products.length === 0) return null;
   return (
-    <SectionWrapper config={animationConfig} style={{ margin: '5rem 0' }}>
+    <SectionWrapper config={animationConfig} style={{ margin: '3rem 0' }}>
       {!section?.hideTitle && section?.title && (
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '2rem' }}>
-          <h2 style={{ fontSize: '2.5rem', fontWeight: '900', letterSpacing: '-1px', margin: 0 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '1.5rem' }}>
+          <h2 style={{ fontSize: '2rem', fontWeight: '900', letterSpacing: '-1px', margin: 0 }}>
             {section.title}
           </h2>
-          <span style={{ color: 'var(--accent-gold)', fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: '2px', fontSize: '0.8rem' }}>Vol. 1</span>
         </div>
       )}
       
       {/* CSS columns masonry */}
-      <div className="editorial-masonry-grid">
-        {products.map((product, idx) => {
-          // Fake variable height based on index to create masonry look without actual image heights
-          const height = idx % 3 === 0 ? '500px' : idx % 2 === 0 ? '350px' : '450px';
-          
-          return (
-            <ProductCardWrapper config={animationConfig} key={product.id} style={{ breakInside: 'avoid', marginBottom: '1.5rem', position: 'relative', borderRadius: '16px', overflow: 'hidden', height }}>
-              <Link to={`/product/${product.id}`} style={{ display: 'block', height: '100%' }}>
-                <motion.img loading="lazy" whileHover={{ scale: 1.05 }} transition={{ duration: 0.6 }} src={getImageUrl(product)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-              </Link>
-              <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, padding: '2rem 1.5rem 1.5rem', background: 'linear-gradient(to top, rgba(0,0,0,0.9), transparent)', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
-                <div>
-                  <h4 style={{ margin: 0, color: '#fff', fontSize: '1.1rem', marginBottom: '0.25rem' }}>{product.title}</h4>
-                  <span style={{ color: 'var(--accent-gold)', fontWeight: 'bold', fontSize: '1.1rem' }}>₦{product.price}</span>
-                </div>
-                <ActionButton 
-                  config={animationConfig}
-                  onClick={(e) => triggerCartAnimation(e, product, addToCart)}
-                  style={{ background: 'var(--accent-gold)', color: '#000', border: 'none', borderRadius: '50%', width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
-                >
-                  <ShoppingCart size={16} />
-                </ActionButton>
-              </div>
-            </ProductCardWrapper>
-          )
-        })}
+      <div className="columns-2 md:columns-2 lg:columns-3 gap-3 md:gap-4 space-y-3 md:space-y-4">
+        {products.map((product, idx) => (
+          <div key={product.id || idx} className="break-inside-avoid mb-3 md:mb-4 inline-block w-full">
+            <SmartProductCard 
+              product={product} 
+              index={idx}
+              onAddToCart={(p) => triggerCartAnimation({ currentTarget: document.body }, p || product, addToCart)}
+            />
+          </div>
+        ))}
       </div>
     </SectionWrapper>
   );
@@ -298,7 +282,7 @@ const EditorialMasonry = ({ section, products, addToCart, animationConfig }) => 
 // 4. INFINITY CAROUSEL
 // Continuous scroll loop
 // -------------------------------------------------------------
-const InfinityCarousel = ({ section, products, addToCart, animationConfig }) => {
+const InfinityCarousel = ({ section, products, addToCart, animationConfig, storeConfig = {} }) => {
   if (products.length === 0) return null;
   return (
     <SectionWrapper config={animationConfig} style={{ margin: '5rem 0', overflow: 'hidden' }}>
@@ -387,42 +371,24 @@ const CenterStage = ({ section, products, addToCart, animationConfig }) => {
 // -------------------------------------------------------------
 const GridArchetype = ({ section, products, params, addToCart, wishlist, toggleWishlist, animationConfig }) => {
   if (products.length === 0) return null;
-  const columns = params?.columns || 3;
-  const gap = params?.gap || 24;
-  const roundness = params?.roundness || 16;
   
   return (
-    <SectionWrapper config={animationConfig} style={{ margin: '5rem 0' }}>
+    <SectionWrapper config={animationConfig} style={{ margin: '3rem 0' }}>
       {!section?.hideTitle && section?.title && (
-        <h2 style={{ marginBottom: '2rem', fontSize: '2.5rem', fontWeight: '900', letterSpacing: '-1px' }}>
+        <h2 style={{ marginBottom: '1.5rem', fontSize: '2rem', fontWeight: '900', letterSpacing: '-1px' }}>
           {section.title}
         </h2>
       )}
-      <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(calc(100% / ${columns} - ${gap}px), 1fr))`, gap: `${gap}px` }}>
-        {products.map(product => {
-          const isWishlisted = wishlist?.find(p => p.id === product.id);
-          return (
-            <ProductCardWrapper config={animationConfig} key={product.id} className="card" style={{ padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', borderRadius: `${roundness}px`, position: 'relative' }}>
-              <Link to={`/product/${product.id}`} style={{ display: 'block', overflow: 'hidden', aspectRatio: product.displayConfig?.discoveryRatio === 'portrait' ? '3/4' : product.displayConfig?.discoveryRatio === 'landscape' ? '16/9' : '1/1' }}>
-                <motion.img loading="lazy" whileHover={{ scale: 1.05 }} transition={{ duration: 0.4 }} src={getImageUrl(product)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-              </Link>
-              <button 
-                onClick={(e) => { e.preventDefault(); toggleWishlist && toggleWishlist(product); }}
-                style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'rgba(0,0,0,0.5)', border: 'none', padding: '0.5rem', borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', backdropFilter: 'blur(4px)' }}
-                title={isWishlisted ? "Remove from Wishlist" : "Add to Wishlist"}
-              >
-                <Heart size={16} color={isWishlisted ? "#ef4444" : "#fff"} fill={isWishlisted ? "#ef4444" : "none"} />
-              </button>
-            <Link to={`/product/${product.id}`} style={{ padding: '1.5rem', background: 'var(--bg-card)', display: 'block', textDecoration: 'none', color: 'inherit' }}>
-              <h4 style={{ margin: '0 0 0.5rem 0', fontSize: '1.1rem' }}>{product.title}</h4>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ color: 'var(--accent-gold)', fontWeight: 'bold' }}>₦{product.price}</span>
-                <ActionButton config={animationConfig} onClick={(e) => { e.preventDefault(); e.stopPropagation(); triggerCartAnimation(e, product, addToCart); }} style={{ background: 'none', border: 'none', color: 'var(--text-primary)', cursor: 'pointer' }}><ShoppingCart size={18} /></ActionButton>
-              </div>
-            </Link>
-          </ProductCardWrapper>
-          );
-        })}
+      <div className="columns-2 md:columns-2 lg:columns-3 gap-3 md:gap-4 space-y-3 md:space-y-4">
+        {products.map((product, idx) => (
+          <div key={product.id || idx} className="break-inside-avoid mb-3 md:mb-4 inline-block w-full">
+            <SmartProductCard 
+              product={product} 
+              index={idx}
+              onAddToCart={(p) => triggerCartAnimation({ currentTarget: document.body }, p || product, addToCart)}
+            />
+          </div>
+        ))}
       </div>
     </SectionWrapper>
   );
@@ -431,7 +397,7 @@ const GridArchetype = ({ section, products, params, addToCart, wishlist, toggleW
 // -------------------------------------------------------------
 // SCATTERED FLOATING
 // -------------------------------------------------------------
-const ScatteredFloating = ({ section, products, params, addToCart, wishlist, toggleWishlist, animationConfig = {} }) => {
+const ScatteredFloating = ({ section, products, params, addToCart, wishlist, toggleWishlist, animationConfig = {}, storeConfig = {} }) => {
   const isFood = section.type === 'floating-circles-food';
   const isFashion = section.type === 'floating-circles-fashion';
   const isTech = section.type === 'floating-squares-tech';
@@ -576,20 +542,127 @@ const ScatteredFloating = ({ section, products, params, addToCart, wishlist, tog
 };
 
 // -------------------------------------------------------------
+// 8. ARCHED CIRCULAR SHOWCASE
+// Architectural Roman arched dome windows / circular products
+// with details and 1-click WhatsApp order directly below
+// -------------------------------------------------------------
+const ArchedCircularShowcase = ({ section, products, params, addToCart, wishlist = [], toggleWishlist, animationConfig }) => {
+  if (!products || products.length === 0) return null;
+  const count = params?.count || 4;
+  const displayProducts = products.slice(0, count);
+
+  return (
+    <SectionWrapper config={animationConfig} style={{ margin: '3rem 0' }}>
+      {!section?.hideTitle && (
+        <div className="text-center mb-8">
+          <div className="text-[11px] font-extrabold tracking-[0.16em] uppercase text-[#f34761] dark:text-[#ff647b] mb-2 flex items-center justify-center gap-1.5">
+            ✦ Our Specials
+          </div>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">
+            {section?.title || (
+              <>Popular <span className="font-serif italic font-medium text-[#f34761] dark:text-[#ff647b]">Dishes</span></>
+            )}
+          </h2>
+          <p className="text-xs sm:text-sm text-[#969c99] mt-1.5">
+            Signature plates prepared fresh to order.
+          </p>
+        </div>
+      )}
+
+      <div className={displayProducts.length === 2 ? "grid grid-cols-1 sm:grid-cols-2 max-w-3xl mx-auto gap-5 sm:gap-6" : "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5"}>
+        {displayProducts.map((product, idx) => {
+          const isFav = wishlist && wishlist.includes && wishlist.includes(product.id);
+          return (
+            <article 
+              key={product.id || idx} 
+              className="food-card flex flex-col rounded-[14px] overflow-hidden transition-all duration-300 border bg-white dark:bg-[#222827] border-slate-200 dark:border-white/10 hover:border-[#f34761]/40 shadow-sm hover:shadow-2xl hover:-translate-y-2 group"
+            >
+              <div className="food-image h-[220px] sm:h-[230px] relative overflow-hidden bg-slate-900/30">
+                <Link to={`/product/${product.id}`} className="block w-full h-full">
+                  <img
+                    loading="lazy"
+                    src={getImageUrl(product)}
+                    alt={product.title}
+                    className="w-full h-full object-cover object-center group-hover:scale-108 transition-transform duration-500 ease-out"
+                  />
+                </Link>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (toggleWishlist) toggleWishlist(product.id);
+                  }}
+                  className={`favorite w-[34px] h-[34px] absolute top-3 right-3 rounded-full border border-white/10 bg-[#141616]/65 backdrop-blur-md flex items-center justify-center text-sm transition-transform duration-200 hover:scale-110 active:scale-95 ${
+                    isFav ? 'text-[#f34761]' : 'text-white'
+                  }`}
+                  title={isFav ? "Remove from wishlist" : "Add to wishlist"}
+                >
+                  {isFav ? '♥' : '♡'}
+                </button>
+              </div>
+
+              <div className="food-content p-4 sm:p-[17px] flex flex-col flex-1 justify-between">
+                <div>
+                  <div className="food-rating text-[#f3c16b] text-[9px] tracking-widest font-bold mb-1.5 flex items-center gap-1">
+                    ★★★★★ <span className="text-[10px] text-amber-200/90">{product.rating || '4.9'}</span>
+                  </div>
+
+                  <Link to={`/product/${product.id}`}>
+                    <h3 className="font-bold text-sm sm:text-base line-clamp-1 mb-1 text-slate-900 dark:text-white hover:text-[#ff647b] transition-colors">
+                      {product.title}
+                    </h3>
+                  </Link>
+
+                  <p className="food-description text-[#969c99] text-xs leading-relaxed line-clamp-2 min-h-[34px] mb-3">
+                    {product.description || 'Signature plates prepared fresh to order with premium ingredients.'}
+                  </p>
+                </div>
+
+                <div className="food-footer flex items-center justify-between pt-2.5 border-t border-slate-100 dark:border-white/5">
+                  <span className="food-price text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+                    ₦{Number(product.price || 0).toLocaleString()}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={(e) => triggerCartAnimation(e, product, addToCart)}
+                    className="add-food w-[35px] h-[35px] rounded-[8px] bg-[#f34761] hover:bg-[#ff647b] text-white flex items-center justify-center font-bold text-lg cursor-pointer transition-transform duration-200 hover:scale-110 shadow-md active:scale-95"
+                    title="Add to cart / Order"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </SectionWrapper>
+  );
+};
+
+// -------------------------------------------------------------
 // ENGINE ROUTER
 // -------------------------------------------------------------
 export default function LayoutEngine({ section, products, addToCart, wishlist, toggleWishlist, animationConfig = {}, storeConfig = {} }) {
   const config = layoutLibrary.find(l => l.id === section.type) || layoutLibrary[0];
   const params = config.params || {};
+  const effectiveStoreConfig = storeConfig || config?.storeConfig || {};
 
   switch (config.archetype) {
-    case 'coverflow': return <PremiumCoverflow section={section} products={products} params={params} addToCart={addToCart} wishlist={wishlist} toggleWishlist={toggleWishlist} animationConfig={animationConfig} storeConfig={storeConfig} />;
-    case 'bento': return <LuxuryBento section={section} products={products} params={params} addToCart={addToCart} animationConfig={animationConfig} storeConfig={storeConfig} />;
-    case 'masonry': return <EditorialMasonry section={section} products={products} params={params} addToCart={addToCart} animationConfig={animationConfig} storeConfig={storeConfig} />;
-    case 'carousel': return <InfinityCarousel section={section} products={products} params={params} addToCart={addToCart} animationConfig={animationConfig} storeConfig={storeConfig} />;
-    case 'hero': return <CenterStage section={section} products={products} params={params} addToCart={addToCart} animationConfig={animationConfig} storeConfig={storeConfig} />;
-    case 'grid': return <GridArchetype section={section} products={products} params={params} addToCart={addToCart} wishlist={wishlist} toggleWishlist={toggleWishlist} animationConfig={animationConfig} storeConfig={storeConfig} />;
-    case 'scattered': return <ScatteredFloating section={section} products={products} params={params} addToCart={addToCart} wishlist={wishlist} toggleWishlist={toggleWishlist} animationConfig={animationConfig} storeConfig={storeConfig} />;
-    default: return <PremiumCoverflow section={section} products={products} params={params} addToCart={addToCart} wishlist={wishlist} toggleWishlist={toggleWishlist} animationConfig={animationConfig} storeConfig={storeConfig} />;
+    case 'coverflow': return <PremiumCoverflow section={section} products={products} params={params} addToCart={addToCart} wishlist={wishlist} toggleWishlist={toggleWishlist} animationConfig={animationConfig} storeConfig={effectiveStoreConfig} />;
+    case 'bento': return <LuxuryBento section={section} products={products} params={params} addToCart={addToCart} animationConfig={animationConfig} storeConfig={effectiveStoreConfig} />;
+    case 'masonry': return <EditorialMasonry section={section} products={products} params={params} addToCart={addToCart} animationConfig={animationConfig} storeConfig={effectiveStoreConfig} />;
+    case 'carousel': return <InfinityCarousel section={section} products={products} params={params} addToCart={addToCart} animationConfig={animationConfig} storeConfig={effectiveStoreConfig} />;
+    case 'hero': return <CenterStage section={section} products={products} params={params} addToCart={addToCart} animationConfig={animationConfig} storeConfig={effectiveStoreConfig} />;
+    case 'grid': return <GridArchetype section={section} products={products} params={params} addToCart={addToCart} wishlist={wishlist} toggleWishlist={toggleWishlist} animationConfig={animationConfig} storeConfig={effectiveStoreConfig} />;
+    case 'scattered': return <ScatteredFloating section={section} products={products} params={params} addToCart={addToCart} wishlist={wishlist} toggleWishlist={toggleWishlist} animationConfig={animationConfig} storeConfig={effectiveStoreConfig} />;
+    case 'arched-circular':
+    case 'arched':
+    case 'circular':
+    case 'resht':
+    case 'resht-specials':
+      return <ArchedCircularShowcase section={section} products={products} params={params} addToCart={addToCart} wishlist={wishlist} toggleWishlist={toggleWishlist} animationConfig={animationConfig} storeConfig={effectiveStoreConfig} />;
+    default: return <PremiumCoverflow section={section} products={products} params={params} addToCart={addToCart} wishlist={wishlist} toggleWishlist={toggleWishlist} animationConfig={animationConfig} storeConfig={effectiveStoreConfig} />;
   }
 }

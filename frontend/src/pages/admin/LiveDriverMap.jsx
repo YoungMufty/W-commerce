@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { MapView } from '../../maps/MapView';
+import { GoogleMapProvider } from '../../maps/GoogleMapProvider';
 import { useTrackingStore } from '../../store/trackingStore';
 import { useDispatchStore } from '../../store/dispatchStore';
 import { realtimeClient } from '../../services/realtime/socketClient';
@@ -64,7 +64,14 @@ const LiveDriverMap = () => {
             </div>
             
             <div className="flex-1 h-full pt-20">
-                <MapView couriers={activeCouriers} />
+                <GoogleMapProvider markers={activeCouriers.map(c => ({
+                    id: c.id,
+                    lat: c.lat,
+                    lng: c.lng,
+                    type: 'COURIER',
+                    status: c.gpsStatus || 'ACTIVE',
+                    popup: `<strong>${c.name || 'You'}</strong><br/>Status: ${c.gpsStatus || 'Active'}`
+                }))} />
             </div>
         </div>
     );

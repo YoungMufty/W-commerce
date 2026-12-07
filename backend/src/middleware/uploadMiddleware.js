@@ -1,30 +1,37 @@
 const multer = require('multer');
 const path = require('path');
-const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
-const cloudinary = require('cloudinary').v2;
-const streamifier = require('streamifier');
 const crypto = require('crypto');
 const logger = require('../utils/logger');
 
-// Configure Cloudinary
-if (process.env.CLOUDINARY_CLOUD_NAME) {
-    cloudinary.config({
-        cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-        api_key: process.env.CLOUDINARY_API_KEY,
-        api_secret: process.env.CLOUDINARY_API_SECRET
-    });
+// Lazy-loaded cloud clients
+let _cloudinary = null;
+function getCloudinary() {
+    if (!_cloudinary) {
+        _cloudinary = require('cloudinary').v2;
+        if (process.env.CLOUDINARY_CLOUD_NAME) {
+            _cloudinary.config({
+                cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+                api_key: process.env.CLOUDINARY_API_KEY,
+                api_secret: process.env.CLOUDINARY_API_SECRET
+            });
+        }
+    }
+    return _cloudinary;
 }
 
-// Configure AWS S3 (lazy — only create when credentials are present)
 let s3Client = null;
-if (process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY) {
-    s3Client = new S3Client({
-        region: process.env.AWS_REGION || 'us-east-1',
-        credentials: {
-            accessKeyId: process.env.AWS_ACCESS_KEY_ID,
-            secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY
-        }
-    });
+function getS3Client() {
+    if (!s3Client && process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY) {
+        const { S3Client } = require('@aws-sdk/client-s3');
+        s3Client = new S3Client({
+            region: process.env.AWS_REGION || 'us-east-1',
+            credentials: {
+                accessKeyId: process.env.AWS_ACCESS_KEY_ID,
+                secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY
+            }
+        });
+    }
+    return s3Client;
 }
 
 // If cloud providers are configured, use memory storage so we can stream directly from buffer.
@@ -103,7 +110,9 @@ const multerAudioUpload = multer({
 
 // Upload to S3
 async function uploadToS3(file) {
-    if (!s3Client) throw new Error('AWS S3 is not configured');
+    const client = getS3Client();
+    if (!client) throw new Error('AWS S3 is not configured');
+    const { PutObjectCommand } = require('@aws-sdk/client-s3');
     const key = `products/${Date.now()}-${file.originalname}`;
     const params = {
         Bucket: process.env.AWS_S3_BUCKET_NAME,
@@ -114,15 +123,17 @@ async function uploadToS3(file) {
     };
 
     const command = new PutObjectCommand(params);
-    await s3Client.send(command);
+    await client.send(command);
     // Return the public URL
     return `https://${process.env.AWS_S3_BUCKET_NAME}.s3.${process.env.AWS_REGION || 'us-east-1'}.amazonaws.com/${key}`;
 }
 
 // Upload to Cloudinary
 async function uploadToCloudinary(file) {
+    const cloud = getCloudinary();
+    const streamifier = require('streamifier');
     return new Promise((resolve, reject) => {
-        const uploadStream = cloudinary.uploader.upload_stream(
+        const uploadStream = cloud.uploader.upload_stream(
             {
                 folder: 'globalx/products',
                 resource_type: 'auto'

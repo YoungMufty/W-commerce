@@ -7,6 +7,8 @@ import { Link } from 'react-router-dom';
 import { apiClient as axios } from '@/utils/apiClient';
 import toast from 'react-hot-toast';
 import { useFeedAudio } from '../../hooks/useFeedAudio';
+import { useAuthStore } from '../../store/authStore';
+import { isSellerUser } from '../../utils/sellerAccess';
 import confetti from 'canvas-confetti';
 
 const RotatingText = () => {
@@ -35,54 +37,6 @@ const RotatingText = () => {
     </AnimatePresence>
   );
 };
-
-const FloatingBalloons = ({ count = 7 }) => {
-  return (
-    <div className="absolute inset-0 pointer-events-none overflow-hidden z-10">
-      {[...Array(count)].map((_, i) => {
-        const left = `${10 + Math.random() * 80}%`;
-        const delay = Math.random() * 2;
-        const duration = 5 + Math.random() * 4;
-        const colors = ['#ff1744', '#ffd700', '#00bfff', '#9c27b0', '#00e676', '#ff9800'];
-        const color = colors[i % colors.length];
-
-        return (
-          <motion.div
-            key={i}
-            initial={{ y: '110vh', x: 0, opacity: 0.7 }}
-            animate={{ 
-              y: '-20vh', 
-              x: [0, Math.random() > 0.5 ? 40 : -40, Math.random() > 0.5 ? -20 : 20, 0],
-            }}
-            transition={{ 
-              duration,
-              delay,
-              repeat: Infinity,
-              ease: "easeInOut"
-            }}
-            className="absolute bottom-0 pointer-events-none select-none"
-            style={{ left }}
-          >
-            <div className="relative flex flex-col items-center drop-shadow-sm pointer-events-none select-none opacity-60">
-              <div 
-                className="w-10 h-12 rounded-[50%] shadow-inner pointer-events-none"
-                style={{ backgroundColor: color, border: '1px solid rgba(255,255,255,0.3)' }}
-              >
-                <div className="absolute top-2 left-2 w-2.5 h-2.5 bg-white/40 rounded-full blur-[1px]" />
-              </div>
-              <div 
-                className="w-0 h-0 border-l-[3px] border-l-transparent border-r-[3px] border-r-transparent border-b-[5px]"
-                style={{ borderBottomColor: color, marginTop: '-2px' }}
-              />
-              <div className="w-[1px] h-10 bg-white/40 shadow-sm" />
-            </div>
-          </motion.div>
-        );
-      })}
-    </div>
-  );
-};
-
 // --- Immersive Utilities ---
 const FloatingHeart = ({ x, y, onDone }) => (
   <motion.div
@@ -189,8 +143,17 @@ const ActionBtn = ({ icon: Icon, label, onClick, active = false, activeClass = '
   </motion.button>
 );
 
+const sanitizeFeedText = (str = "") => String(str)
+  .replace(/\uFFFD/g, "™")
+  .replace(/â„¢/g, "™")
+  .replace(/Â®/g, "®").replace(/\s+\d{11,}$/g, "")
+  .trim();
+
 // --- Fullscreen Feed Card ---
 const FullscreenFeedCard = ({ post, isActive, onAddToCart, onClose, asMainFeed }) => {
+  const authUser = useAuthStore((s) => s.user);
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const isSellerAccount = isAuthenticated && isSellerUser(authUser);
   const product = post.originalProduct;
   const targetProductId = product?.id || post?.id;
   const optimizeImageUrl = (url) => {
@@ -382,6 +345,10 @@ const FullscreenFeedCard = ({ post, isActive, onAddToCart, onClose, asMainFeed }
   };
 
   const handleCart = async () => {
+    if (isSellerAccount) {
+      toast.error('Seller accounts cannot shop or add items to cart.', { id: 'seller-shop-block' });
+      return;
+    }
     if (!targetProductId) return;
     
     try {
@@ -431,7 +398,7 @@ const FullscreenFeedCard = ({ post, isActive, onAddToCart, onClose, asMainFeed }
   let containerStyle = "relative w-full h-full bg-black select-none overflow-hidden";
   let promoBadge = null;
   let priceAreaStyle = "bg-black/75 border border-white/20 backdrop-blur-xl text-white shadow-2xl";
-  let buyButtonClass = "w-full bg-emerald-500 hover:bg-emerald-600 text-white font-black text-[15px] py-3.5 px-4 rounded-xl flex items-center justify-center gap-2 shadow-[0_4px_20px_rgba(16,185,129,0.4)] border-none transition-all";
+  let buyButtonClass = "w-full nue-glass-primary font-black text-[15px] py-3.5 px-4 rounded-xl flex items-center justify-center gap-2 transition-all";
 
   if (post.promoType === 'FLASH_DEAL' || (post.isFlashSale && !post.promoType)) {
     containerStyle = "relative w-full h-full bg-[#1a1a1a] select-none overflow-hidden border-[3px] border-[#ff1744] shadow-[inset_0_0_20px_rgba(255,23,68,0.3)]";
@@ -462,7 +429,7 @@ const FullscreenFeedCard = ({ post, isActive, onAddToCart, onClose, asMainFeed }
         <span className="tracking-wide">FESTIVAL SPECIAL</span>
       </motion.div>
     );
-    priceAreaStyle = "bg-white/80 backdrop-blur-md border border-[#ffd700]";
+    priceAreaStyle = "bg-black/75 backdrop-blur-xl border border-[#ffd700]/60 text-white shadow-2xl";
     buyButtonClass = "w-full bg-gradient-to-r from-[#d32f2f] to-[#ff5252] text-white font-black text-[15px] py-3.5 px-4 rounded-xl flex items-center justify-center gap-2 shadow-[0_4px_15px_rgba(211,47,47,0.4)] border-none transition-all hover:scale-[1.02]";
   } else if (post.promoType === 'WEEKEND_PROMO') {
     containerStyle = "relative w-full h-full select-none overflow-hidden bg-gradient-to-b from-[#e0c3fc] to-[#8ec5fc] shadow-[inset_0_0_20px_rgba(142,197,252,0.4)]";
@@ -477,13 +444,12 @@ const FullscreenFeedCard = ({ post, isActive, onAddToCart, onClose, asMainFeed }
         <span className="tracking-wide">WEEKEND VIBES</span>
       </motion.div>
     );
-    priceAreaStyle = "bg-white/40 backdrop-blur-md border border-white/60";
+    priceAreaStyle = "bg-black/75 backdrop-blur-xl border border-purple-400/50 text-white shadow-2xl";
     buyButtonClass = "w-full bg-gradient-to-r from-[#4a148c] to-[#7b1fa2] text-white font-black text-[15px] py-3.5 px-4 rounded-xl flex items-center justify-center gap-2 shadow-[0_4px_15px_rgba(74,20,140,0.4)] border-none transition-all hover:scale-[1.02]";
   }
 
   return (
     <div className={containerStyle}>
-      {isActive && post.promoType && <FloatingBalloons count={7} />}
       {promoBadge}
       {floatingHearts.map(h => <FloatingHeart key={h.id} x={h.x} y={h.y} onDone={() => setFloatingHearts(p => p.filter(fh => fh.id !== h.id))} />)}
       <DoubleTapHeart show={showDoubleTap} x={doubleTapPos.x} y={doubleTapPos.y} />
@@ -510,17 +476,24 @@ const FullscreenFeedCard = ({ post, isActive, onAddToCart, onClose, asMainFeed }
                 transition={currentAnim.transition}
               />
             ) : (
-              <motion.img
-                key={currentImageIndex}
-                src={productImages[currentImageIndex]}
-                alt={post.seller}
-                className={`w-full h-full absolute inset-0 ${post.isFlashSale ? 'object-contain' : 'object-cover'}`}
-                initial={currentAnim.initial}
-                animate={currentAnim.animate}
-                exit={currentAnim.exit}
-                transition={currentAnim.transition}
-                onError={e => { e.target.src = PLACEHOLDER_IMAGE; }}
-              />
+              <motion.div key={currentImageIndex} className="w-full h-full relative flex items-center justify-center bg-zinc-950">
+                <img
+                  src={productImages[currentImageIndex]}
+                  alt=""
+                  aria-hidden="true"
+                  className="absolute inset-0 w-full h-full object-cover blur-2xl scale-110 opacity-45 pointer-events-none"
+                />
+                <motion.img
+                  src={productImages[currentImageIndex]}
+                  alt={sanitizeFeedText(post.seller)}
+                  className="relative z-10 max-w-full max-h-full w-full h-full object-contain sm:p-6"
+                  initial={currentAnim.initial}
+                  animate={currentAnim.animate}
+                  exit={currentAnim.exit}
+                  transition={currentAnim.transition}
+                  onError={e => { e.target.src = PLACEHOLDER_IMAGE; }}
+                />
+              </motion.div>
             )
           ) : (
             <motion.div
@@ -531,12 +504,12 @@ const FullscreenFeedCard = ({ post, isActive, onAddToCart, onClose, asMainFeed }
               exit={currentAnim.exit}
               transition={currentAnim.transition}
             >
-              <span className="text-white font-black text-3xl text-center drop-shadow-xl">{post.promoTitle || 'Special Offer'}</span>
+              <span className="text-white font-black text-3xl text-center drop-shadow-xl">{sanitizeFeedText(post.promoTitle || "Special Offer")}</span>
             </motion.div>
           )}
         </AnimatePresence>
-        {/* Bottom gradient to ensure text readability */}
-        <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/90 via-black/40 to-transparent pointer-events-none" />
+        {/* Rich dark bottom scrim for guaranteed contrast over bright imagery */}
+        <div className="absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-black/95 via-black/60 to-transparent pointer-events-none z-10" />
       </div>
 
       {!asMainFeed && (
@@ -573,12 +546,12 @@ const FullscreenFeedCard = ({ post, isActive, onAddToCart, onClose, asMainFeed }
           <ActionBtn icon={MessageCircle} label={post.comments} onClick={() => setShowComments(true)} />
           <ActionBtn icon={Share2} label="Share" onClick={handleShare} />
           <ActionBtn icon={Bookmark} label="Save" onClick={handleSave} active={saved} activeClass="bg-yellow-500/25 border-yellow-400/40 text-yellow-500" />
-          <ActionBtn icon={cartAdded ? Check : ShoppingCart} label="Cart" onClick={handleCart} active={true} activeClass="bg-[var(--text-main)] text-[var(--bg-primary)] border border-[var(--text-main)]" />
+          {!isSellerAccount && <ActionBtn icon={cartAdded ? Check : ShoppingCart} label="Cart" onClick={handleCart} active={true} activeClass="bg-[var(--text-main)] text-[var(--bg-primary)] border border-[var(--text-main)]" />}
         </div>
       )}
 
       {/* Bottom Info */}
-      <motion.div initial={{ y: 24, opacity: 0 }} animate={{ y: isActive ? 0 : 24, opacity: isActive ? 1 : 0 }} transition={{ duration: 0.5, delay: 0.15 }} className="absolute pb-28 md:pb-8 bottom-0 left-0 right-20 p-5 z-30 pointer-events-none">
+      <motion.div initial={{ y: 24, opacity: 0 }} animate={{ y: isActive ? 0 : 24, opacity: isActive ? 1 : 0 }} transition={{ duration: 0.5, delay: 0.15 }} className="absolute pb-28 lg:pb-8 bottom-0 left-0 right-20 p-5 z-30 pointer-events-none">
 
         {/* TikTok-style music label + mute button */}
         {(audioUrl || isCurrentVideo) && (
@@ -618,11 +591,6 @@ const FullscreenFeedCard = ({ post, isActive, onAddToCart, onClose, asMainFeed }
           </div>
         )}
 
-        {/* Floating mute button when card has audio but label is hidden */}
-        {!audioUrl && false && (
-          <div className="mb-4" />
-        )}
-
         <div className="flex items-center gap-3 mb-2">
           {post.sellerId ? (
             <Link to={`/seller/${post.sellerId}`} className={`pointer-events-auto w-10 h-10 rounded-full bg-white/20 border border-white/40 flex items-center justify-center text-white font-black text-base backdrop-blur-md flex-shrink-0 transition-colors ${post.role === 'ADMIN' ? 'avatar-admin' : 'avatar-verified-seller'}`}>
@@ -636,28 +604,28 @@ const FullscreenFeedCard = ({ post, isActive, onAddToCart, onClose, asMainFeed }
           <div className="flex-1 min-w-0">
             {post.sellerId ? (
               <Link to={`/seller/${post.sellerId}`} className="pointer-events-auto text-white font-black text-base flex items-center gap-1.5 leading-none hover:underline underline-offset-2 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]">
-                <span className="truncate">{post.seller}</span>
-                <ShieldCheck size={16} className="text-emerald-400 fill-emerald-400 flex-shrink-0" />
+                <span className="truncate">{sanitizeFeedText(post.seller)}</span>
+                <ShieldCheck size={16} className="text-lime-400 fill-lime-400 flex-shrink-0" />
               </Link>
             ) : (
               <div className="text-white font-black text-base flex items-center gap-1.5 leading-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]">
-                <span className="truncate">{post.seller}</span>
-                <ShieldCheck size={16} className="text-emerald-400 fill-emerald-400 flex-shrink-0" />
+                <span className="truncate">{sanitizeFeedText(post.seller)}</span>
+                <ShieldCheck size={16} className="text-lime-400 fill-lime-400 flex-shrink-0" />
               </div>
             )}
             <div className="text-white/80 text-[10px] font-extrabold uppercase tracking-wider mt-1.5 flex items-center gap-1 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-              {post.time.includes('🔥') ? (
+              {(post.time || '').includes('🔥') ? (
                 <span className="flex items-center gap-1">
                   <Flame size={12} className="text-orange-500 fill-orange-500" />
-                  <span>{post.time.replace('🔥', '').trim()}</span>
+                  <span>{(post.time || '').replace('🔥', '').trim()}</span>
                 </span>
               ) : (
-                <span>{post.time}</span>
+                <span>{post.time || 'Just Dropped'}</span>
               )}
             </div>
           </div>
         </div>
-        <p className="text-white text-[15px] font-medium leading-snug mb-5 pr-4 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">{post.text}</p>
+        <p className="text-white text-[15px] font-medium leading-snug mb-5 pr-4 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">{sanitizeFeedText(post.text)}</p>
         
         {basePrice > 0 && (
           <motion.div initial={{ x: -20, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ delay: 0.35 }} className="flex items-center gap-2 sm:gap-3 pointer-events-auto mr-2 relative z-30">
@@ -668,7 +636,11 @@ const FullscreenFeedCard = ({ post, isActive, onAddToCart, onClose, asMainFeed }
                 <span className="text-white/50 text-[11px] sm:text-xs line-through font-bold">₦{Number(basePrice).toLocaleString()}</span>
               )}
             </div>
-            {post.isFlashSale ? (
+            {isSellerAccount ? (
+              <div className="flex-1 font-bold text-[12px] sm:text-[13px] py-3.5 px-3 sm:px-4 rounded-xl flex items-center justify-center gap-1.5 bg-white/15 text-white/80 border border-white/20 backdrop-blur-md select-none cursor-not-allowed">
+                <span>Seller View Only</span>
+              </div>
+            ) : post.isFlashSale ? (
               <Link to={`/product/${targetProductId}`} className="flex-1 min-w-0 relative z-30 pointer-events-auto">
                 <motion.button whileTap={{ scale: 0.94 }} className={`${buyButtonClass} text-[13px] sm:text-[15px] whitespace-nowrap overflow-hidden text-ellipsis flex items-center justify-center gap-1 sm:gap-2 cursor-pointer pointer-events-auto`}>
                   <span>View Deal</span>
@@ -682,7 +654,7 @@ const FullscreenFeedCard = ({ post, isActive, onAddToCart, onClose, asMainFeed }
                 className={`flex-1 font-black text-[14px] sm:text-[15px] py-3.5 px-3 sm:px-4 rounded-xl flex items-center justify-center gap-1.5 sm:gap-2 shadow-2xl transition-all min-w-0 whitespace-nowrap overflow-hidden text-ellipsis relative z-30 pointer-events-auto ${
                   isOutOfStock 
                     ? 'bg-gray-700 text-white/50 cursor-not-allowed border border-gray-600' 
-                    : 'bg-emerald-500 hover:bg-emerald-600 text-white border border-emerald-400 shadow-[0_4px_20px_rgba(16,185,129,0.4)] cursor-pointer'
+                    : 'nue-glass-primary cursor-pointer'
                 }`}
               >
                 {isOutOfStock ? (
@@ -714,7 +686,7 @@ const FullscreenFeedCard = ({ post, isActive, onAddToCart, onClose, asMainFeed }
               <div className="w-10 h-1 bg-[var(--border-color)] rounded-full mx-auto mb-4" />
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-[var(--text-main)] font-black">Comments ({post.comments})</h3>
-                <button onClick={() => setShowComments(false)} className="w-8 h-8 rounded-full bg-[var(--bg-tertiary)] flex items-center justify-center"><X size={16} className="text-[var(--text-main)]" /></button>
+                <button onClick={() => setShowComments(false)} aria-label="Close comments" className="w-8 h-8 rounded-full bg-[var(--bg-tertiary)] flex items-center justify-center"><X size={16} className="text-[var(--text-main)]" /></button>
               </div>
               <div className="space-y-3 overflow-y-auto mb-4" style={{ maxHeight: '35vh' }}>
                 {loadingComments ? <div className="text-[var(--text-main)]/50 text-center text-sm py-4">Loading comments...</div> : productComments.length === 0 ? <div className="text-[var(--text-main)]/50 text-center text-sm py-4">No comments yet.</div> : productComments.map((c, i) => (
@@ -734,7 +706,7 @@ const FullscreenFeedCard = ({ post, isActive, onAddToCart, onClose, asMainFeed }
               </div>
               <div className="flex gap-3 items-center">
                 <input value={comment} onChange={e => setComment(e.target.value)} onKeyDown={e => e.key === 'Enter' && handlePostComment(e)} placeholder="Add a comment…" className="flex-1 bg-[var(--bg-primary)] border border-[var(--border-color)] rounded-2xl px-4 py-2.5 text-[var(--text-main)] text-sm focus:outline-none focus:border-[var(--text-main)]/30 placeholder-[var(--text-main)]/40" />
-                <motion.button whileTap={{ scale: 0.9 }} onClick={handlePostComment} className="w-10 h-10 rounded-full bg-[var(--text-main)] flex items-center justify-center flex-shrink-0"><Send size={16} className="text-[var(--bg-primary)]" /></motion.button>
+                <motion.button whileTap={{ scale: 0.9 }} onClick={handlePostComment} aria-label="Send comment" className="w-10 h-10 rounded-full bg-[var(--text-main)] flex items-center justify-center flex-shrink-0"><Send size={16} className="text-[var(--bg-primary)]" /></motion.button>
               </div>
             </motion.div>
           </>
@@ -744,11 +716,22 @@ const FullscreenFeedCard = ({ post, isActive, onAddToCart, onClose, asMainFeed }
   );
 };
 
-const FeedImmersiveViewer = ({ posts, initialIndex, onClose, onAddToCart, asMainFeed = false }) => {
+const FeedImmersiveViewer = ({ posts = [], initialIndex = 0, onClose, onAddToCart, asMainFeed = false }) => {
+  const safePosts = Array.isArray(posts) ? posts.filter(Boolean) : [];
   const [activeIndex, setActiveIndex] = useState(initialIndex || 0);
   const containerRef = useRef(null);
 
-  const goNext = useCallback(() => setActiveIndex(i => Math.min(i + 1, posts.length - 1)), [posts.length]);
+  const safeIndex = safePosts.length > 0 ? Math.min(Math.max(0, activeIndex), safePosts.length - 1) : 0;
+  const activePost = safePosts[safeIndex];
+
+  useEffect(() => {
+    setActiveIndex(prev => {
+      if (safePosts.length === 0) return 0;
+      return Math.min(Math.max(0, prev), safePosts.length - 1);
+    });
+  }, [safePosts.length]);
+
+  const goNext = useCallback(() => setActiveIndex(i => Math.min(i + 1, Math.max(0, safePosts.length - 1))), [safePosts.length]);
   const goPrev = useCallback(() => setActiveIndex(i => Math.max(i - 1, 0)), []);
 
   useEffect(() => {
@@ -771,33 +754,35 @@ const FeedImmersiveViewer = ({ posts, initialIndex, onClose, onAddToCart, asMain
     return () => el?.removeEventListener('wheel', onWheel);
   }, [goNext, goPrev]);
 
+  if (!activePost) return null;
+
   return (
     <motion.div 
       initial={asMainFeed ? false : { opacity: 0, y: 100, scale: 0.95 }}
       animate={asMainFeed ? false : { opacity: 1, y: 0, scale: 1 }}
       exit={asMainFeed ? false : { opacity: 0, y: 100, scale: 0.95 }}
       transition={asMainFeed ? {} : { type: 'spring', damping: 25, stiffness: 200 }}
-      className={asMainFeed ? "w-full h-full relative bg-[var(--bg-primary)] flex justify-center" : "fixed inset-0 z-[9000] bg-black/90 backdrop-blur-sm flex justify-center"}
+      className={asMainFeed ? "w-full max-w-[1440px] mx-auto h-full relative bg-[var(--bg-primary)] flex justify-center" : "fixed inset-0 z-[9000] bg-black/90 backdrop-blur-sm flex justify-center"}
     >
       {/* Left Sidebar on Desktop */}
       {asMainFeed && (
-        <div className="hidden lg:flex w-[300px] h-full flex-col border-r border-[var(--border-color)] overflow-y-auto scrollbar-hide py-4 px-3 gap-3 bg-[var(--bg-primary)] z-10">
-          <h2 className="text-lg font-black text-[var(--text-main)] mb-2 px-1">Trending Drops</h2>
-          {posts.map((post, i) => (
+        <div className="hidden lg:flex w-[300px] h-full flex-col border-r border-[var(--border-color)] overflow-y-auto no-scrollbar py-4 px-3 gap-3 bg-[var(--bg-primary)] z-10">
+          <h2 className="text-sm font-black uppercase tracking-wider text-[var(--text-muted)] mb-1 px-1">Trending Drops</h2>
+          {safePosts.map((post, i) => (
             <div 
               key={post.id || i} 
               onClick={() => setActiveIndex(i)} 
-              className={`relative w-full aspect-[4/3] rounded-xl overflow-hidden cursor-pointer border-2 transition-all flex-shrink-0 ${i === activeIndex ? 'border-blue-500 scale-[0.98] shadow-[0_0_20px_rgba(59,130,246,0.3)]' : 'border-transparent opacity-60 hover:opacity-100 hover:scale-[0.98]'}`}
+              className={`relative w-full aspect-[4/3] rounded-xl overflow-hidden cursor-pointer border-2 transition-all flex-shrink-0 ${i === safeIndex ? 'border-blue-500 scale-[0.98] shadow-[0_0_20px_rgba(59,130,246,0.3)]' : 'border-transparent opacity-60 hover:opacity-100 hover:scale-[0.98]'}`}
             >
               {isVideoUrl(post.mediaUrl || post.image) ? (
                 <video src={getImageUrl(post.mediaUrl || post.image)} className="w-full h-full object-cover" muted playsInline preload="metadata" />
               ) : (
-                <img src={post.mediaUrl || post.image} alt="thumbnail" className="w-full h-full object-cover" />
+                <img src={post.mediaUrl || post.image || PLACEHOLDER_IMAGE} alt={sanitizeFeedText(post.seller || 'Drop thumbnail')} loading="lazy" onError={e => { e.currentTarget.src = PLACEHOLDER_IMAGE; }} className="w-full h-full object-cover" />
               )}
               <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
               <div className="absolute bottom-2 left-2 right-2 flex flex-col">
-                <span className="text-white text-xs font-bold truncate">{post.seller}</span>
-                <span className="text-white/70 text-[10px] truncate">{post.text || post.title}</span>
+                <span className="text-white text-xs font-bold truncate">{sanitizeFeedText(post.seller)}</span>
+                <span className="text-white/75 text-[10px] truncate">{sanitizeFeedText(post.text || post.title)}</span>
               </div>
             </div>
           ))}
@@ -808,7 +793,7 @@ const FeedImmersiveViewer = ({ posts, initialIndex, onClose, onAddToCart, asMain
       <div ref={containerRef} className="w-full lg:max-w-[1000px] h-full relative bg-black shadow-2xl overflow-hidden">
         <AnimatePresence mode="wait">
           <motion.div
-            key={activeIndex}
+            key={safeIndex}
             initial={{ y: '100%', opacity: 0.7 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: '-100%', opacity: 0.7 }}
@@ -822,28 +807,30 @@ const FeedImmersiveViewer = ({ posts, initialIndex, onClose, onAddToCart, asMain
               else if (info.offset.y > 55) goPrev();
             }}
           >
-            <FullscreenFeedCard post={posts[activeIndex]} isActive onAddToCart={onAddToCart} onClose={onClose} asMainFeed={asMainFeed} />
+            <FullscreenFeedCard post={activePost} isActive onAddToCart={onAddToCart} onClose={onClose} asMainFeed={asMainFeed} />
           </motion.div>
         </AnimatePresence>
 
-        {/* Nav arrows */}
-        <AnimatePresence>
-          {activeIndex > 0 && (
-            <motion.button key="up" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} whileTap={{ scale: 0.9 }} onClick={goPrev} className="hidden md:flex absolute top-20 left-1/2 -translate-x-1/2 z-30 w-10 h-10 rounded-full bg-[var(--bg-secondary)]/80 border border-[var(--border-color)] shadow-xl items-center justify-center text-[var(--text-main)] pointer-events-auto backdrop-blur-md hover:bg-[var(--bg-tertiary)] transition-colors">
-              <ChevronUp size={18} />
-            </motion.button>
-          )}
-          {activeIndex < posts.length - 1 && (
-            <motion.button key="down" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} whileTap={{ scale: 0.9 }} onClick={goNext} className="hidden md:flex absolute bottom-[66px] left-1/2 -translate-x-1/2 z-30 w-10 h-10 rounded-full bg-[var(--bg-secondary)]/80 border border-[var(--border-color)] shadow-xl items-center justify-center text-[var(--text-main)] pointer-events-auto backdrop-blur-md hover:bg-[var(--bg-tertiary)] transition-colors">
-              <ChevronDown size={20} />
-            </motion.button>
-          )}
-        </AnimatePresence>
+        {/* Nav arrows docked cleanly on right edge — never overlaps Buy Now CTA */}
+        <div className="hidden md:flex flex-col gap-2 absolute right-4 top-24 z-40">
+          <AnimatePresence>
+            {safeIndex > 0 && (
+              <motion.button key="up" initial={{ opacity: 0, scale: 0.85 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.85 }} whileTap={{ scale: 0.9 }} onClick={goPrev} className="w-10 h-10 rounded-full bg-black/60 hover:bg-black/85 border border-white/20 shadow-xl flex items-center justify-center text-white pointer-events-auto backdrop-blur-md transition-colors cursor-pointer" title="Previous drop">
+                <ChevronUp size={18} />
+              </motion.button>
+            )}
+            {safeIndex < safePosts.length - 1 && (
+              <motion.button key="down" initial={{ opacity: 0, scale: 0.85 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.85 }} whileTap={{ scale: 0.9 }} onClick={goNext} className="w-10 h-10 rounded-full bg-black/60 hover:bg-black/85 border border-white/20 shadow-xl flex items-center justify-center text-white pointer-events-auto backdrop-blur-md transition-colors cursor-pointer" title="Next drop">
+                <ChevronDown size={18} />
+              </motion.button>
+            )}
+          </AnimatePresence>
+        </div>
         
         {/* Progress dots */}
         <div className="absolute right-1.5 top-1/2 -translate-y-1/2 z-30 flex flex-col gap-1 pointer-events-none">
-          {posts.slice(0, 12).map((_, i) => (
-            <motion.button key={i} onClick={() => setActiveIndex(i)} animate={{ height: i === activeIndex ? 18 : 4, backgroundColor: i === activeIndex ? 'var(--text-main)' : 'var(--border-color)' }} transition={{ duration: 0.2 }} className="w-1 rounded-full pointer-events-auto shadow-sm" />
+          {safePosts.slice(0, 12).map((_, i) => (
+            <motion.button key={i} onClick={() => setActiveIndex(i)} animate={{ height: i === safeIndex ? 18 : 4, backgroundColor: i === safeIndex ? 'var(--text-main)' : 'var(--border-color)' }} transition={{ duration: 0.2 }} className="w-1 rounded-full pointer-events-auto shadow-sm" />
           ))}
         </div>
       </div>
