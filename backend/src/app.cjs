@@ -344,7 +344,9 @@ app.post(['/api/payment/webhook', '/api/v1/payment/webhook'], express.raw({ type
 });
 
 // RevenueCat Webhook - Needs raw body for signature verification
-app.post('/api/v1/webhooks/revenuecat', express.raw({ type: 'application/json' }), require('./routes/revenuecatRoutes').webhookHandler);
+app.post('/api/v1/webhooks/revenuecat', express.raw({ type: 'application/json' }), (req, res, next) => {
+    return require('./routes/revenuecatRoutes').webhookHandler(req, res, next);
+});
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
@@ -608,16 +610,17 @@ app.use((req, res, next) => {
     req.gdprStatus = hasConsent ? 'CONSENTED' : 'ANONYMOUS';
     next();
 });
-// Import Backend Modules
-const authRoutes = require('./routes/authRoutes');
-const paymentRoutes = require('./routes/paymentRoutes');
-const productRoutes = require('./routes/productRoutes');
-const escrowRoutes = require('./routes/escrowRoutes');
-const { startCronJobs } = require('./services/cronService');
-const { startEscrowJobs } = require('./services/escrowJobs');
-const { registerEscrowV2Jobs } = require('./services/escrowV2Jobs'); // Phase 6
-const { registerOutboxJobs }   = require('./services/outboxRetryJob'); // Phase 10
-const cronJobManager = require('./services/cronJobManager');
+// Lazy-loaded route wrapper: preserves static require() strings for Vercel NFT bundling
+// while deferring module evaluation until a route is actually hit (sub-second cold starts).
+function lazyRoute(loader) {
+    let cached = null;
+    return (req, res, next) => {
+        if (!cached) {
+            cached = loader();
+        }
+        return cached(req, res, next);
+    };
+}
 
 const initializeCron = async () => {
     if (globalStartup.cronStarted) {
@@ -625,6 +628,12 @@ const initializeCron = async () => {
     }
 
     try {
+        const { startCronJobs } = require('./services/cronService');
+        const { startEscrowJobs } = require('./services/escrowJobs');
+        const { registerEscrowV2Jobs } = require('./services/escrowV2Jobs'); // Phase 6
+        const { registerOutboxJobs }   = require('./services/outboxRetryJob'); // Phase 10
+        const cronJobManager = require('./services/cronJobManager');
+
         await startCronJobs(cronJobManager);
         await startEscrowJobs(cronJobManager);
         registerEscrowV2Jobs(cronJobManager);    // Phase 6 — Earnings Ledger + Escrow Release
@@ -646,12 +655,14 @@ if (!process.env.VERCEL) {
 }
 
 // Phase 7 — Register domain event handlers (notifications, logging, side-effects)
-const { registerEventHandlers } = require('./services/domainEventHandlers');
-registerEventHandlers();
+if (!process.env.VERCEL) {
+    const { registerEventHandlers } = require('./services/domainEventHandlers');
+    registerEventHandlers();
+}
 
 // Phase 10 — Initialize Event Bus (Redis Pub/Sub in prod, in-process in dev; skipped in serverless)
-const eventBus = require('./services/eventBus');
 if (!process.env.VERCEL) {
+    const eventBus = require('./services/eventBus');
     eventBus.initialize(redisManager)
         .then(() => eventBus.registerBuiltinConsumers())
         .catch(err => logger.error(`[EventBus] Init failed: ${err.message}`));
@@ -686,65 +697,65 @@ app.get(['/api', '/api/v1'], (req, res) => {
     });
 });
 
-app.use(['/api/auth', '/api/v1/auth'], authRoutes);
-app.use(['/api/user', '/api/v1/user'], require('./routes/userRoutes'));
-app.use(['/api/seller/templates', '/api/v1/seller/templates'], require('./routes/sellerTemplateRoutes'));
-app.use(['/api/seller', '/api/v1/seller', '/api/sellers', '/api/v1/sellers'], require('./routes/sellerRoutes'));
+app.use(['/api/auth', '/api/v1/auth'], lazyRoute(() => require('./routes/authRoutes')));
+app.use(['/api/user', '/api/v1/user'], lazyRoute(() => require('./routes/userRoutes')));
+app.use(['/api/seller/templates', '/api/v1/seller/templates'], lazyRoute(() => require('./routes/sellerTemplateRoutes')));
+app.use(['/api/seller', '/api/v1/seller', '/api/sellers', '/api/v1/sellers'], lazyRoute(() => require('./routes/sellerRoutes')));
 // AI routes
-app.use(['/api/ai', '/api/v1/ai', '/api/ai-chat', '/api/v1/ai-chat'], require('./routes/aiRoutes'));
-app.use(['/api/wallet', '/api/v1/wallet'], require('./routes/walletRoutes'));
-app.use(['/api/rewards', '/api/v1/rewards'], require('./routes/rewardRoutes'));
-app.use(['/api/seller-plans', '/api/v1/seller-plans'], require('./routes/sellerPlanRoutes'));
-app.use(['/api/courier-plans', '/api/v1/courier-plans'], require('./routes/courierPlanRoutes'));
-app.use(['/api/product', '/api/v1/product', '/api/products', '/api/v1/products'], require('./routes/productRoutes'));
-app.use(['/api/home/discovery', '/api/v1/home/discovery', '/api/home-discovery', '/api/v1/home-discovery'], require('./routes/homeDiscoveryRoutes'));
-app.use('/api/admin/economy', require('./routes/adminEconomyRoutes'));
-app.use('/api/v1/subscriptions', require('./routes/revenuecatRoutes'));
+app.use(['/api/ai', '/api/v1/ai', '/api/ai-chat', '/api/v1/ai-chat'], lazyRoute(() => require('./routes/aiRoutes')));
+app.use(['/api/wallet', '/api/v1/wallet'], lazyRoute(() => require('./routes/walletRoutes')));
+app.use(['/api/rewards', '/api/v1/rewards'], lazyRoute(() => require('./routes/rewardRoutes')));
+app.use(['/api/seller-plans', '/api/v1/seller-plans'], lazyRoute(() => require('./routes/sellerPlanRoutes')));
+app.use(['/api/courier-plans', '/api/v1/courier-plans'], lazyRoute(() => require('./routes/courierPlanRoutes')));
+app.use(['/api/product', '/api/v1/product', '/api/products', '/api/v1/products'], lazyRoute(() => require('./routes/productRoutes')));
+app.use(['/api/home/discovery', '/api/v1/home/discovery', '/api/home-discovery', '/api/v1/home-discovery'], lazyRoute(() => require('./routes/homeDiscoveryRoutes')));
+app.use('/api/admin/economy', lazyRoute(() => require('./routes/adminEconomyRoutes')));
+app.use('/api/v1/subscriptions', lazyRoute(() => require('./routes/revenuecatRoutes')));
 // Phase 5 — Payment V2 (Paystack webhook + initialize for MarketplaceOrder)
 // MUST be registered BEFORE the legacy /api/payment mount so the /verify/:reference
 // route handles MarketplaceOrder references correctly.
-app.use(['/api/v1/payment', '/api/v1/payment/v2', '/api/payment/v2'], require('./routes/paymentV2Routes'));
-app.use(['/api/payment', '/api/v1/payment'], paymentRoutes);
-app.use(['/api/escrow', '/api/v1/escrow'], escrowRoutes);
-app.use(['/api/orders', '/api/v1/orders'], require('./routes/orderRoutes'));
+app.use(['/api/v1/payment', '/api/v1/payment/v2', '/api/payment/v2'], lazyRoute(() => require('./routes/paymentV2Routes')));
+app.use(['/api/payment', '/api/v1/payment'], lazyRoute(() => require('./routes/paymentRoutes')));
+app.use(['/api/escrow', '/api/v1/escrow'], lazyRoute(() => require('./routes/escrowRoutes')));
+app.use(['/api/orders', '/api/v1/orders'], lazyRoute(() => require('./routes/orderRoutes')));
 // Phase 4 — Multi-seller checkout (MarketplaceOrder + FulfillmentOrder architecture)
-app.use('/api/v1/checkout', require('./routes/checkoutV2Routes'));
+app.use('/api/v1/checkout', lazyRoute(() => require('./routes/checkoutV2Routes')));
 // Phase 6 — Earnings Ledger (seller dashboard, buyer receipt confirm, admin release)
-app.use('/api/v1/earnings', require('./routes/earningsV2Routes'));
+app.use('/api/v1/earnings', lazyRoute(() => require('./routes/earningsV2Routes')));
 // Phase 8 — Package & Chain-of-Custody Ledger
-app.use('/api/v1/packages', require('./routes/packageRoutes'));
+app.use('/api/v1/packages', lazyRoute(() => require('./routes/packageRoutes')));
 // Phase 9 — Unified Notification System
-app.use(['/api/notifications', '/api/v1/notifications'], require('./routes/notificationRoutes'));
-app.use('/api/v1/notifications/v2', require('./routes/notificationV2Routes'));
+app.use(['/api/notifications', '/api/v1/notifications'], lazyRoute(() => require('./routes/notificationRoutes')));
+app.use('/api/v1/notifications/v2', lazyRoute(() => require('./routes/notificationV2Routes')));
 // Phase 14 — Seller Fulfillment State Machine
-app.use('/api/v1/fulfillment', require('./routes/fulfillmentRoutes'));
+app.use('/api/v1/fulfillment', lazyRoute(() => require('./routes/fulfillmentRoutes')));
 // Phase 16 — Courier Offer System
-app.use('/api/v1/courier/offers', require('./routes/courierOfferRoutes'));
+app.use('/api/v1/courier/offers', lazyRoute(() => require('./routes/courierOfferRoutes')));
 // Phase 17 — GPS Tracking REST API
-app.use('/api/v1/tracking', require('./routes/trackingRoutes'));
-app.use('/api/v1/hub', require('./routes/hubRoutes'));
-app.use(['/api/dispatch', '/api/v1/dispatch'], require('./routes/dispatchRoutes'));
+app.use('/api/v1/tracking', lazyRoute(() => require('./routes/trackingRoutes')));
+app.use('/api/v1/hub', lazyRoute(() => require('./routes/hubRoutes')));
+app.use(['/api/dispatch', '/api/v1/dispatch'], lazyRoute(() => require('./routes/dispatchRoutes')));
 
-app.use(['/api/admin', '/api/v1/admin'], require('./routes/adminRoutes'));
-app.use(['/api/admin-studio', '/api/v1/admin-studio'], require('./routes/adminStudioRoutes'));
-app.use(['/api/upload', '/api/v1/upload'], require('./routes/uploadRoutes'));
-app.use(['/api/buyers', '/api/v1/buyers'], require('./routes/buyerRoutes'));
-app.use('/api/v1/buyer', require('./routes/buyerDashboardRoutes'));
-app.use('/api/v1/analytics', require('./routes/funnelAnalyticsRoutes'));
-app.use('/api/v1/funnel', require('./routes/funnelRoutes'));
-app.use(['/api/buyer', '/api/v1/buyer'], require('./routes/buyerStudioRoutes'));
-app.use(['/api/buyer-requests', '/api/v1/buyer-requests'], require('./routes/buyerRequestRoutes'));
-app.use(['/api/packing', '/api/v1/packing'], require('./routes/packingRoutes'));
-app.use(['/api/pools', '/api/v1/pools'], require('./routes/poolRoutes'));
-app.use(['/api/push', '/api/v1/push'], require('./routes/pushRoutes'));
-app.use(['/api/feed', '/api/v1/feed'], require('./routes/feedRoutes'));
-app.use(['/api/verification', '/api/v1/verification'], require('./routes/verificationRoutes'));
-app.use(['/api/config', '/api/v1/config'], require('./routes/configRoutes'));
-app.use('/api/v1/system', require('./routes/systemRoutes'));
-app.use(['/api/payments', '/api/v1/payments'], require('./routes/paymentProofRoutes'));
-app.use(['/api/logs', '/api/v1/logs'], require('./routes/logRoutes'));
-app.use(['/api/stores', '/api/v1/stores', '/api/store', '/api/v1/store'], require('./routes/storeRoutes'));
-app.use(['/api/messages', '/api/v1/messages'], require('./routes/messageRoutes'));
+app.use(['/api/admin', '/api/v1/admin'], lazyRoute(() => require('./routes/adminRoutes')));
+app.use(['/api/admin-studio', '/api/v1/admin-studio'], lazyRoute(() => require('./routes/adminStudioRoutes')));
+app.use(['/api/upload', '/api/v1/upload'], lazyRoute(() => require('./routes/uploadRoutes')));
+app.use(['/api/buyers', '/api/v1/buyers'], lazyRoute(() => require('./routes/buyerRoutes')));
+app.use('/api/v1/buyer', lazyRoute(() => require('./routes/buyerDashboardRoutes')));
+app.use('/api/v1/analytics', lazyRoute(() => require('./routes/funnelAnalyticsRoutes')));
+app.use('/api/v1/funnel', lazyRoute(() => require('./routes/funnelRoutes')));
+app.use(['/api/buyer', '/api/v1/buyer'], lazyRoute(() => require('./routes/buyerStudioRoutes')));
+app.use(['/api/buyer-requests', '/api/v1/buyer-requests'], lazyRoute(() => require('./routes/buyerRequestRoutes')));
+app.use(['/api/packing', '/api/v1/packing'], lazyRoute(() => require('./routes/packingRoutes')));
+app.use(['/api/pools', '/api/v1/pools'], lazyRoute(() => require('./routes/poolRoutes')));
+app.use(['/api/push', '/api/v1/push'], lazyRoute(() => require('./routes/pushRoutes')));
+app.use(['/api/feed', '/api/v1/feed'], lazyRoute(() => require('./routes/feedRoutes')));
+app.use(['/api/verification', '/api/v1/verification'], lazyRoute(() => require('./routes/verificationRoutes')));
+app.use(['/api/config', '/api/v1/config'], lazyRoute(() => require('./routes/configRoutes')));
+app.use('/api/v1/system', lazyRoute(() => require('./routes/systemRoutes')));
+app.use(['/api/payments', '/api/v1/payments'], lazyRoute(() => require('./routes/paymentProofRoutes')));
+app.use(['/api/logs', '/api/v1/logs'], lazyRoute(() => require('./routes/logRoutes')));
+app.use(['/api/stores', '/api/v1/stores', '/api/store', '/api/v1/store'], lazyRoute(() => require('./routes/storeRoutes')));
+app.use(['/api/messages', '/api/v1/messages'], lazyRoute(() => require('./routes/messageRoutes')));
 
 // W-Commerce PayAI International Shopping Layer
 // PayAI routes disabled
@@ -770,24 +781,24 @@ app.post(['/api/statuses', '/api/v1/statuses'], (req, res) => {
     _statusStore.push(status);
     res.json({ success: true, status });
 });
-app.use(['/api/marketing', '/api/v1/marketing'], require('./routes/marketingRoutes'));
-app.use(['/api/cart', '/api/v1/cart'], require('./routes/cartRoutes'));
-app.use(['/api/templates', '/api/v1/templates'], require('./routes/templateRoutes'));
-app.use(['/api/ads/discount', '/api/v1/ads/discount'], require('./routes/adDiscountRoutes'));
-app.use(['/api/wishlist', '/api/v1/wishlist'], require('./routes/wishlistRoutes'));
-app.use(['/api/shipping', '/api/v1/shipping'], require('./routes/shippingRoutes'));
-app.use(['/api/seller-studio', '/api/v1/seller-studio'], require('./routes/sellerStudioRoutes'));
-app.use(['/api/seller/analytics', '/api/v1/seller-analytics'], require('./routes/sellerAnalyticsRoutes'));
-app.use(['/api/delivery/earnings', '/api/v1/delivery/earnings'], require('./routes/courierEarningsRoutes'));
-app.use(['/api/delivery', '/api/v1/delivery'], require('./routes/deliveryRoutes'));
-app.use(['/api/courier', '/api/v1/courier'], require('./routes/courierRoutes'));
-app.use(['/api/webauthn', '/api/v1/webauthn'], require('./routes/webauthnRoutes'));
-app.use(['/api/trial', '/api/v1/trial'], require('./routes/trialRoutes'));
-app.use(['/api/promo', '/api/v1/promo'], require('./routes/promoCodeRoutes'));
-app.use(['/api/flash-deals', '/api/v1/flash-deals'], require('./routes/flashDealRoutes'));
-app.use(['/api/disputes', '/api/v1/disputes'], require('./routes/disputeRoutes'));
+app.use(['/api/marketing', '/api/v1/marketing'], lazyRoute(() => require('./routes/marketingRoutes')));
+app.use(['/api/cart', '/api/v1/cart'], lazyRoute(() => require('./routes/cartRoutes')));
+app.use(['/api/templates', '/api/v1/templates'], lazyRoute(() => require('./routes/templateRoutes')));
+app.use(['/api/ads/discount', '/api/v1/ads/discount'], lazyRoute(() => require('./routes/adDiscountRoutes')));
+app.use(['/api/wishlist', '/api/v1/wishlist'], lazyRoute(() => require('./routes/wishlistRoutes')));
+app.use(['/api/shipping', '/api/v1/shipping'], lazyRoute(() => require('./routes/shippingRoutes')));
+app.use(['/api/seller-studio', '/api/v1/seller-studio'], lazyRoute(() => require('./routes/sellerStudioRoutes')));
+app.use(['/api/seller/analytics', '/api/v1/seller-analytics'], lazyRoute(() => require('./routes/sellerAnalyticsRoutes')));
+app.use(['/api/delivery/earnings', '/api/v1/delivery/earnings'], lazyRoute(() => require('./routes/courierEarningsRoutes')));
+app.use(['/api/delivery', '/api/v1/delivery'], lazyRoute(() => require('./routes/deliveryRoutes')));
+app.use(['/api/courier', '/api/v1/courier'], lazyRoute(() => require('./routes/courierRoutes')));
+app.use(['/api/webauthn', '/api/v1/webauthn'], lazyRoute(() => require('./routes/webauthnRoutes')));
+app.use(['/api/trial', '/api/v1/trial'], lazyRoute(() => require('./routes/trialRoutes')));
+app.use(['/api/promo', '/api/v1/promo'], lazyRoute(() => require('./routes/promoCodeRoutes')));
+app.use(['/api/flash-deals', '/api/v1/flash-deals'], lazyRoute(() => require('./routes/flashDealRoutes')));
+app.use(['/api/disputes', '/api/v1/disputes'], lazyRoute(() => require('./routes/disputeRoutes')));
 // Review Routes - was missing, added during OS-02 audit
-app.use(['/api/reviews', '/api/v1/reviews'], require('./routes/reviewRoutes'));
+app.use(['/api/reviews', '/api/v1/reviews'], lazyRoute(() => require('./routes/reviewRoutes')));
 const uploadsStaticDir = (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME)
     ? path.join(require('os').tmpdir(), 'w-commerce-uploads')
     : path.join(__dirname, '..', 'storage', 'uploads');
@@ -853,13 +864,15 @@ app.use((req, res) => {
     });
 });
 
-try {
-    const Sentry = require("@sentry/node");
-    if (typeof Sentry.setupExpressErrorHandler === 'function') {
-        Sentry.setupExpressErrorHandler(app);
+if (!process.env.VERCEL && !process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    try {
+        const Sentry = require("@sentry/node");
+        if (typeof Sentry.setupExpressErrorHandler === 'function') {
+            Sentry.setupExpressErrorHandler(app);
+        }
+    } catch (sentryErr) {
+        logger.warn(`Sentry express error handler setup skipped: ${sentryErr.message}`);
     }
-} catch (sentryErr) {
-    logger.warn(`Sentry express error handler setup skipped: ${sentryErr.message}`);
 }
 
 // ── Global Error Handler ──────────────────────────────────────────────────────

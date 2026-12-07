@@ -4,7 +4,13 @@
  * Implements connection pooling, exponential reconnect, and health checks
  */
 
-const redis = require('redis');
+let _redis = null;
+function getRedisModule() {
+    if (!_redis) {
+        _redis = require('redis');
+    }
+    return _redis;
+}
 const logger = require('../utils/logger');
 
 const isProduction = process.env.NODE_ENV === 'production';
@@ -134,6 +140,7 @@ class RedisManager {
         }
 
         const socketTimeout = isServerless ? 1500 : 10000;
+        const redis = getRedisModule();
         this.client = redis.createClient({
             url: redisUrl,
             socket: {
@@ -187,7 +194,10 @@ class RedisManager {
             this.retryTimer = null;
         }
 
-        setInterval(() => this.healthCheck(), 30000);
+        if (!isServerless) {
+            const timer = setInterval(() => this.healthCheck(), 30000);
+            if (typeof timer.unref === 'function') timer.unref();
+        }
     }
 
     async healthCheck() {
@@ -258,7 +268,7 @@ class RedisManager {
 
     async set(key, value, expirySeconds = null) {
         try {
-            if (this.useInMemoryFallback) {
+            if (this.useInMemoryFallback || !this.client || !this.isConnected) {
                 this.inMemoryStore.set(key, { value, expiry: expirySeconds ? Date.now() + expirySeconds * 1000 : null });
                 return;
             }
@@ -280,7 +290,7 @@ class RedisManager {
 
     async get(key) {
         try {
-            if (this.useInMemoryFallback) {
+            if (this.useInMemoryFallback || !this.client || !this.isConnected) {
                 const item = this.inMemoryStore.get(key);
                 if (!item) return null;
                 if (item.expiry && item.expiry < Date.now()) {
@@ -304,7 +314,7 @@ class RedisManager {
 
     async increment(key, expirySeconds = null) {
         try {
-            if (this.useInMemoryFallback) {
+            if (this.useInMemoryFallback || !this.client || !this.isConnected) {
                 const item = this.inMemoryStore.get(key) || { value: 0, expiry: expirySeconds ? Date.now() + expirySeconds * 1000 : null };
                 if (item.expiry && item.expiry < Date.now()) {
                     this.inMemoryStore.set(key, { value: 1, expiry: expirySeconds ? Date.now() + expirySeconds * 1000 : null });
@@ -335,7 +345,7 @@ class RedisManager {
 
     async delete(key) {
         try {
-            if (this.useInMemoryFallback) {
+            if (this.useInMemoryFallback || !this.client || !this.isConnected) {
                 this.inMemoryStore.delete(key);
                 return;
             }
@@ -352,7 +362,7 @@ class RedisManager {
 
     async flushAll() {
         try {
-            if (this.useInMemoryFallback) {
+            if (this.useInMemoryFallback || !this.client || !this.isConnected) {
                 this.inMemoryStore.clear();
                 return;
             }
@@ -367,7 +377,7 @@ class RedisManager {
 
     async setIfNotExists(key, value, expirySeconds) {
         try {
-            if (this.useInMemoryFallback) {
+            if (this.useInMemoryFallback || !this.client || !this.isConnected) {
                 const item = this.inMemoryStore.get(key);
                 if (item && (!item.expiry || item.expiry > Date.now())) return false;
                 this.inMemoryStore.set(key, { value, token: value, expiry: expirySeconds ? Date.now() + expirySeconds * 1000 : null });
@@ -391,7 +401,7 @@ class RedisManager {
 
     async releaseLockIfOwner(key, ownerToken) {
         try {
-            if (this.useInMemoryFallback) {
+            if (this.useInMemoryFallback || !this.client || !this.isConnected) {
                 const item = this.inMemoryStore.get(key);
                 if (!item) return false;
                 if (item.token === ownerToken) {

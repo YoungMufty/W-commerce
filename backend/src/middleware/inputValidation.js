@@ -237,13 +237,15 @@ const validate = (schemaName, source = 'body') => {
     };
 };
 
+const { sanitize: sanitizeHtmlString } = require('../utils/htmlSanitizer');
+
 /**
  * Sanitize string inputs to prevent XSS
  */
 const sanitizeInput = (req, res, next) => {
     const sanitize = (obj) => {
         if (typeof obj === 'string') {
-            return require('isomorphic-dompurify').sanitize(obj); // robust XSS prevention
+            return sanitizeHtmlString(obj); // fast, serverless-safe XSS prevention
         }
         if (Array.isArray(obj)) {
             return obj.map(sanitize);

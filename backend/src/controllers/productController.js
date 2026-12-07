@@ -1,5 +1,5 @@
 const prisma = require('../utils/prismaClient');
-const DOMPurify = require('isomorphic-dompurify');
+const DOMPurify = require('../utils/htmlSanitizer');
  const jwt = require('jsonwebtoken');
  const logger = require('../utils/logger');
  const inventoryService = require('../services/inventoryService');

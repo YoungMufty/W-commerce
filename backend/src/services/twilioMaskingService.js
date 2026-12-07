@@ -1,6 +1,5 @@
 // backend/src/services/twilioMaskingService.js
-const twilio = require('twilio');
-const logger = require('../utils/logger'); // Assuming this exists given the project structure
+const logger = require('../utils/logger');
 
 exports.getProxyNumber = async (deliveryId, callerId, recipientId) => {
     try {
@@ -12,6 +11,7 @@ exports.getProxyNumber = async (deliveryId, callerId, recipientId) => {
             throw new Error('Twilio proxy service is unavailable. Phone masking is not possible at this time.');
         }
 
+        const twilio = require('twilio');
         const client = twilio(accountSid, authToken);
         
         // Ensure a session exists for this delivery

@@ -3,12 +3,9 @@
  const reviewService = require('../services/reviewService');
  const sellerAnalyticsService = require('../services/sellerAnalyticsService');
 
- let _domPurify = null;
+ const htmlSanitizer = require('../utils/htmlSanitizer');
  function getDOMPurify() {
-     if (!_domPurify) {
-         _domPurify = require('isomorphic-dompurify');
-     }
-     return _domPurify;
+     return htmlSanitizer;
  }
 
 /**
