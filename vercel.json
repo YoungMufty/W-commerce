@@ -6,15 +6,7 @@
     "api/index.js": {
       "memory": 1024,
       "maxDuration": 30,
-      "includeFiles": [
-        "node_modules/.prisma/client/**",
-        "node_modules/@prisma/client/**",
-        "database/prisma/postgres/schema.prisma",
-        "backend/prisma/schema.prisma",
-        "backend/src/**",
-        "backend/instrument.cjs",
-        "backend/server.cjs"
-      ]
+      "includeFiles": "{node_modules/.prisma/client/**,node_modules/@prisma/client/**,database/prisma/postgres/schema.prisma,backend/prisma/schema.prisma,backend/src/**,backend/instrument.cjs,backend/server.cjs}"
     }
   },
   "rewrites": [

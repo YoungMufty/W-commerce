@@ -13,6 +13,41 @@
 const checkoutV2Service = require('../services/checkoutV2Service');
 const prisma            = require('../utils/prismaClient');
 const logger            = require('../utils/logger');
+const notificationV2Service = require('../services/notificationV2Service');
+const socketService     = require('../services/socketService');
+
+async function notifySellersForFulfillments({ fulfillmentOrders = [], marketplaceOrder = {}, eventKind = 'ORDER_CREATED' }) {
+    if (!Array.isArray(fulfillmentOrders) || fulfillmentOrders.length === 0) return;
+    const io = socketService.getIO();
+    const seenSellers = new Set();
+
+    await Promise.all(fulfillmentOrders.map(async (fo) => {
+        const sId = fo?.sellerId;
+        if (!sId || seenSellers.has(String(sId))) return;
+        seenSellers.add(String(sId));
+
+        const shortRef = String(marketplaceOrder?.id || fo.id || '').slice(-8).toUpperCase();
+        const isProof = eventKind === 'PAYMENT_PROOF';
+        const amountStr = Number(fo.sellerSubtotal || marketplaceOrder?.grandTotal || 0).toLocaleString();
+
+        await notificationV2Service.notify(String(sId), {
+            type: isProof ? 'PAYMENT_PROOF' : 'ORDER_CREATED',
+            title: isProof ? 'Buyer Uploaded Payment Proof' : 'New Buyer Order Received',
+            body: isProof
+                ? `Buyer submitted transfer proof for Order #${shortRef} (₦${amountStr}). Review in Orders.`
+                : `A buyer placed Order #${shortRef} for your store (₦${amountStr}).`,
+            linkUrl: '/seller/dashboard?tab=orders',
+            orderId: fo.id || marketplaceOrder?.id || null,
+        });
+
+        if (io) {
+            io.to(String(sId)).emit(isProof ? 'payment_proof:new' : 'order:new', {
+                orderId: marketplaceOrder?.id,
+                fulfillmentOrderId: fo.id,
+            });
+        }
+    }));
+}
 
 // ─── POST /api/v1/checkout ────────────────────────────────────────────────────
 
@@ -58,6 +93,15 @@ exports.createCheckout = async (req, res) => {
                 accountName: 'GlobalX Marketplace',
                 bankCode: '000'
             };
+        }
+
+        // Notify sellers on new buyer checkout (skip idempotent replays)
+        if (!result.isReplay) {
+            notifySellersForFulfillments({
+                fulfillmentOrders: result.fulfillmentOrders,
+                marketplaceOrder: result.marketplaceOrder,
+                eventKind: 'ORDER_CREATED',
+            }).catch((e) => logger.warn(`Seller checkout notify warning: ${e.message}`));
         }
 
         return res.status(statusCode).json({
@@ -475,6 +519,14 @@ exports.confirmCheckout = async (req, res) => {
             };
         }
 
+        if (!result.isReplay) {
+            notifySellersForFulfillments({
+                fulfillmentOrders: result.fulfillmentOrders,
+                marketplaceOrder: result.marketplaceOrder,
+                eventKind: 'ORDER_CREATED',
+            }).catch((e) => logger.warn(`Seller confirm notify warning: ${e.message}`));
+        }
+
         return res.status(201).json({
             success:           true,
             isReplay:          result.isReplay ?? false,
@@ -542,6 +594,13 @@ exports.uploadProof = async (req, res) => {
                 }
             });
         }
+
+        // Notify every seller in this marketplace order that buyer uploaded payment proof
+        notifySellersForFulfillments({
+            fulfillmentOrders: order.fulfillmentOrders,
+            marketplaceOrder: updated,
+            eventKind: 'PAYMENT_PROOF',
+        }).catch((e) => logger.warn(`Seller proof notify warning: ${e.message}`));
 
         return res.json({ success: true, order: updated, proofUrl });
     } catch (err) {

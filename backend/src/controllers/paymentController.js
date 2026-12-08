@@ -368,13 +368,25 @@ exports.uploadPaymentProof = async (req, res) => {
             }
         });
 
-        // Notify Seller via Socket
+        // Persist & emit real-time notification to Seller
         if (order.sellerId) {
+            try {
+                const notificationV2Service = require('../services/notificationV2Service');
+                await notificationV2Service.notify(order.sellerId, {
+                    type: 'PAYMENT_PROOF',
+                    title: 'Buyer Uploaded Payment Proof',
+                    body: `New bank transfer proof uploaded for Order #${String(orderId).slice(-8).toUpperCase()}. Tap to review & approve.`,
+                    linkUrl: '/seller/dashboard?tab=orders',
+                    orderId
+                });
+            } catch (notifErr) {
+                logger.warn(`Seller proof notification warning: ${notifErr.message}`);
+            }
             const socketService = require('../services/socketService');
             const io = socketService.getIO();
             if (io) {
-                io.to(order.sellerId).emit('payment_proof:new');
-                io.to(order.sellerId).emit('new_notification');
+                io.to(String(order.sellerId)).emit('payment_proof:new', { orderId });
+                io.to(String(order.sellerId)).emit('new_notification');
             }
         }
 

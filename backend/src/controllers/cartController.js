@@ -67,17 +67,30 @@ exports.addToCart = async (req, res) => {
             });
         }
 
-        // Create Notification for the seller
+        // Create & emit real-time Notification for the seller
         if (product.store && product.store.sellerId) {
-            await prisma.notification.create({
+            const notif = await prisma.notification.create({
                 data: {
                     userId: product.store.sellerId,
                     type: 'CART_ADD',
-                    title: 'Product Added to Cart',
-                    body: `Someone just added ${product.title} to their cart!`,
+                    title: 'Buyer Added Item to Cart',
+                    body: `A buyer just added ${product.title} to their cart!`,
                     linkUrl: `/seller/dashboard?userId=${userId}&productId=${productId}`
                 }
-            }).catch(err => logger.error(`Cart Notification Error: ${err.message}`));
+            }).catch(err => {
+                logger.error(`Cart Notification Error: ${err.message}`);
+                return null;
+            });
+
+            if (notif) {
+                try {
+                    const socketService = require('../services/socketService');
+                    const io = socketService.getIO();
+                    if (io) {
+                        io.to(String(product.store.sellerId)).emit('notification', notif);
+                    }
+                } catch {}
+            }
         }
 
         // 3. Track wishlist conversion (if added to cart from wishlist)
